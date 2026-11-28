@@ -245,7 +245,7 @@ watch(
 <template>
   <MModal
     :open="!!resource"
-    :title="resource?.name || 'PDF'"
+    :title="t('文件预览')"
     :width="tooLarge ? '440px' : '960px'"
     hide-footer
     show-close
@@ -256,12 +256,7 @@ watch(
       class="pdf-loading"
       role="status"
     >
-      <MSpinner
-        class="pdf-loading-icon"
-        :size="64"
-      >
-        <MFileTypeIcon type="pdf" />
-      </MSpinner>
+      <MSpinner :size="32" />
       <span class="pdf-loading-title">{{ t('正在加载预览') }}</span>
       <span class="pdf-loading-caption">{{ t('正在准备 PDF，请稍候') }}</span>
     </div>
@@ -329,10 +324,11 @@ watch(
     <template v-else-if="tooLarge && !loading">
       <div class="pdf-large">
         <MFileTypeIcon
-          class="pdf-large-icon"
+          class="pdf-file-icon"
           type="pdf"
         />
-        <div class="pdf-large-copy">
+        <p class="pdf-file-name">{{ resource?.name }}</p>
+        <div>
           <p class="pdf-large-title">{{ t('文件过大，无法预览') }}</p>
           <p class="pdf-large-detail">
             {{
@@ -406,13 +402,6 @@ watch(
   padding: 24px;
   text-align: center;
 }
-.pdf-loading-icon {
-  margin-bottom: 8px;
-}
-.pdf-loading-icon :deep(svg) {
-  width: 30px;
-  height: 30px;
-}
 .pdf-loading-title {
   color: var(--text-primary);
   font-weight: var(--font-weight-medium);
@@ -429,13 +418,16 @@ watch(
   padding: 24px 12px 20px;
   text-align: center;
 }
-.pdf-large-icon {
+.pdf-file-icon {
   width: 48px;
   height: 48px;
   flex: none;
 }
-.pdf-large-copy {
-  min-width: 0;
+.pdf-file-name {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+  font-weight: var(--font-weight-semibold);
 }
 .pdf-actions.pdf-large-actions {
   justify-content: center;
