@@ -4,6 +4,7 @@ import { ref } from 'vue';
 import { t } from '../../i18n.js';
 import MSpinner from '../feedback/MSpinner.vue';
 import { Plus, Refresh } from '../icons/icons.js';
+import WorkbenchSidebar from './WorkbenchSidebar.vue';
 import WorkbenchTreeNode from './WorkbenchTreeNode.vue';
 
 const props = defineProps({
@@ -83,7 +84,7 @@ defineExpose({
 </script>
 
 <template>
-  <aside class="workbench-tree">
+  <WorkbenchSidebar>
     <header class="tree-head">
       <span class="tree-title font-mono">{{ title }}</span>
       <div class="tree-head-actions">
@@ -160,20 +161,10 @@ defineExpose({
         @import="emit('import', $event)"
       />
     </div>
-  </aside>
+  </WorkbenchSidebar>
 </template>
 
 <style scoped>
-.workbench-tree {
-  width: 324px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background-color: var(--bg-sidebar);
-  border-right: 1px solid var(--border-subtle);
-}
-
 .tree-head {
   height: 48px;
   flex-shrink: 0;
