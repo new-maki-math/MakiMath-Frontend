@@ -1,2579 +1,165 @@
 <script setup>
 import '../../components/workbench/workbench.css';
 
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { provide, ref } from 'vue';
 
-import { bookApi, bookSaveBody } from '../../api/books.js';
-import { managementApi } from '../../api/management.js';
-import { notify } from '../../components/feedback/MNotice.vue';
+import MLectureCover from '../../components/book/MLectureCover.vue';
+import MLoadingMask from '../../components/feedback/MLoadingMask.vue';
 import MButton from '../../components/form/MButton.vue';
 import MFilePicker from '../../components/form/MFilePicker.vue';
 import MInput from '../../components/form/MInput.vue';
 import MSelect from '../../components/form/MSelect.vue';
+import MTextarea from '../../components/form/MTextarea.vue';
 import MModal from '../../components/overlay/MModal.vue';
-import { useWorkbenchGuard } from '../../composables/useWorkbenchGuard.js';
+import TypstEditorPreview from '../../components/typst/TypstEditorPreview.vue';
+import WorkbenchPanel from '../../components/workbench/WorkbenchPanel.vue';
 import { t } from '../../i18n.js';
-import { authStatus, currentUser, initAuth } from '../../utils/auth.js';
-import {
-  checkExportMetadata,
-  localLectureToPortable,
-  portableToLocalLecture,
-  validatePortableLecture
-} from '../../utils/lecture-portable.js';
-import {
-  createLocalLecture,
-  deleteLocalLecture,
-  listLocalLectures,
-  saveLocalLecture
-} from '../../utils/local-lectures.js';
-import ArchiveBookConfirm from './ArchiveBookConfirm.vue';
-import BookManageSummary from './BookManageSummary.vue';
-import BookWorkbenchTree from './BookWorkbenchTree.vue';
-import ChapterPanel from './ChapterPanel.vue';
-import CoursePanel from './CoursePanel.vue';
-import DeleteBookConfirm from './DeleteBookConfirm.vue';
-import SectionPanel from './SectionPanel.vue';
+import BookWorkbenchTopbar from './BookWorkbenchTopbar.vue';
+import { useBookWorkbench } from './useBookWorkbench.js';
 
-const lectures = ref([]);
-const managedLectures = ref([]);
-const managedLoading = ref(false);
-const managedError = ref('');
-const summaryId = ref(null);
-const summaryItem = ref(null);
-const summaryLoading = ref(false);
-const summaryError = ref('');
-const listLoading = ref({
-  local: true,
-  online: true
-});
-const listErrors = ref({
-  local: '',
-  online: ''
-});
-const treeRef = ref(null);
-const sectionPanel = ref(null);
-const localLectures = ref([]);
-const lectureTrees = ref(new Map());
-const lectureVersions = ref(new Map());
-const versionNameErrors = ref(new Set());
-const treeLoadingKeys = ref(new Set());
-const lecture = ref(null);
-const revision = ref(null);
-const chapters = ref([]);
-const categories = ref([]);
-const selected = ref({
-  type: 'lecture',
-  id: ''
-});
-const baseline = ref('');
-const loading = ref(false);
-const loadingKey = ref('');
-const saving = ref(false);
-const onlineConflict = ref(false);
-const pendingSnapshotId = ref(null);
-const submitOpen = ref(false);
-const submitCountdown = ref(5);
-const submitTarget = ref(null);
-let submitTimer = null;
-let submitDeadline = 0;
-const importOpen = ref(false);
-const importSource = ref('local');
-const importFile = ref(null);
-const importName = ref('');
-const importSlug = ref('');
-const importError = ref('');
-const importReading = ref(false);
-const importUncertain = ref(false);
-let importSequence = 0;
-const createOpen = ref(false);
-const downloadOpen = ref(false);
-const downloadSlug = ref('');
-const createSource = ref('local');
-const createForm = ref({
-  title: '',
-  slug: '',
-  kind: 'lecture'
-});
-const removeTarget = ref(null);
-const treeBusy = ref(false);
-const archiveTarget = ref(null);
-const deleteLectureTarget = ref(null);
-const archiveBusy = ref(false);
-let loadSequence = 0;
-let listSequence = 0;
-let treeEpoch = 0;
-let draftRefreshSequence = 0;
-let identityEpoch = 0;
-let summarySequence = 0;
-const versionRequests = new Map();
+const topbarActions = ref(null);
+provide('workbenchActionsTarget', topbarActions);
 
-const snapshot = () =>
-  JSON.stringify({
-    revision: revision.value,
-    chapters: chapters.value,
-    slug: lecture.value?.isLocal ? lecture.value.slug : null
-  });
-const dirty = computed(() =>
-  Boolean(
-    sectionPanel.value?.hasUnconvertedChanges ||
-    (revision.value && baseline.value && snapshot() !== baseline.value)
-  )
-);
-const ownsContext = computed(() =>
-  Boolean(
-    lecture.value?.isLocal ||
-    (lecture.value &&
-      lecture.value.ownerUserId === (currentUser.value?.id ?? null) &&
-      (lecture.value.ownerUserId === null || authStatus.value === 'authenticated'))
-  )
-);
-const isArchived = computed(() =>
-  Boolean(
-    lecture.value &&
-    !lecture.value.isLocal &&
-    (lectures.value.find((item) => item.id === lecture.value.id)?.publication_status ??
-      lecture.value.publicationStatus) === 'archived'
-  )
-);
-watch(isArchived, (archived) => {
-  if (archived) {
-    downloadOpen.value = false;
-  }
-});
-const canEditOnline = computed(() =>
-  Boolean(
-    !isArchived.value &&
-    ownsContext.value &&
-    lecture.value &&
-    !lecture.value.isLocal &&
-    lecture.value.permissionValid &&
-    lecture.value.canEdit &&
-    authStatus.value === 'authenticated' &&
-    ['editor', 'super_admin'].includes(currentUser.value?.role)
-  )
-);
-const canEdit = computed(() =>
-  Boolean(
-    !loading.value &&
-    !createOpen.value &&
-    (lecture.value?.isLocal || (canEditOnline.value && revision.value?.status === 'draft'))
-  )
-);
-const readOnlyMessage = computed(() =>
-  isArchived.value
-    ? '图书已归档，当前内容只供查看。'
-    : canEditOnline.value && revision.value?.status !== 'draft'
-      ? '当前版本只供查看，请选择草稿继续编辑。'
-      : '当前账号无法编辑此图书，可下载到本地查看。'
-);
-const canBrowseOnline = computed(
-  () => authStatus.value === 'authenticated' && Boolean(currentUser.value)
-);
-const canCreateOnline = computed(
-  () =>
-    authStatus.value === 'authenticated' &&
-    ['editor', 'super_admin'].includes(currentUser.value?.role)
-);
-const canManageAll = computed(
-  () => canBrowseOnline.value && currentUser.value?.role === 'super_admin'
-);
-const treeLoading = computed(() => ({
-  ...listLoading.value,
-  all: managedLoading.value
-}));
-const treeErrors = computed(() => ({
-  ...listErrors.value,
-  all: managedError.value
-}));
-const treeNodes = computed(() =>
-  ['local', 'online', 'archived', ...(canManageAll.value ? ['all'] : [])].map((group) => ({
-    type: 'group',
-    id: group,
-    label: {
-      local: '本地图书',
-      online: '我创作的图书',
-      archived: '已归档图书',
-      all: '全部图书'
-    }[group],
-    actions:
-      group === 'local' || (group === 'online' && canCreateOnline.value)
-        ? {
-            add: true,
-            import: true
-          }
-        : false,
-    children: (group === 'local'
-      ? localLectures.value
-      : group === 'all'
-        ? managedLectures.value.map((item) => ({
-            ...lectures.value.find((entry) => entry.id === item.id),
-            ...item,
-            title: item.latest_revision?.title || '',
-            canViewPrivate: true
-          }))
-        : lectures.value.filter(
-            (item) =>
-              item.owner_id === currentUser.value?.id &&
-              (group === 'archived'
-                ? item.publication_status === 'archived'
-                : item.publication_status !== 'archived')
-          )
-    ).map((item) => {
-      const source = group === 'local' ? 'local' : 'online';
-      const key = `${source}:${item.id}`;
-      const active = ownsContext.value && lecture.value?.key === key;
-      const editable = active && canEdit.value && !saving.value;
-      const versions = lectureVersions.value.get(key) || [];
-      const canAddChapter =
-        item.publication_status !== 'archived' &&
-        !saving.value &&
-        !treeBusy.value &&
-        (source === 'local' ||
-          (active
-            ? canEditOnline.value && versions.some((version) => version.status === 'draft')
-            : canCreateOnline.value &&
-              item.canViewPrivate &&
-              (currentUser.value?.role === 'super_admin' ||
-                item.owner_id === currentUser.value?.id)));
-      const versionTitle =
-        versions.find((version) => version.status === 'draft' && version.title)?.title ||
-        versions.find((version) => version.title)?.title;
-      const draftTitle =
-        active && revision.value?.status === 'draft' ? revision.value.title : versionTitle;
-      const title =
-        source === 'local'
-          ? active
-            ? revision.value?.title
-            : item.revision?.title
-          : draftTitle || item.title || (active ? revision.value?.title : '');
-      const bookKind =
-        source === 'local' ? (item.kind ?? item.revision?.kind ?? 'lecture') : item.kind;
-      const canArchive =
-        source === 'online' &&
-        item.publication_status !== 'archived' &&
-        Boolean(title) &&
-        item.canViewPrivate &&
-        canBrowseOnline.value &&
-        (currentUser.value?.role === 'super_admin' || item.owner_id === currentUser.value?.id) &&
-        !archiveBusy.value &&
-        !saving.value;
-      return {
-        type: 'lecture',
-        id: key,
-        label: title
-          ? `${title} · ${bookKind === 'workbook' ? '题目册' : bookKind === 'lecture' ? '讲义' : '类型未知'}`
-          : versionNameErrors.value.has(key)
-            ? '图书名称加载失败'
-            : item.canViewPrivate && !lectureVersions.value.has(key)
-              ? '正在加载图书名称'
-              : '图书名称未提供',
-        item,
-        source,
-        group,
-        loading: loadingKey.value === key || treeLoadingKeys.value.has(key),
-        actions:
-          source === 'local'
-            ? {
-                add: canAddChapter,
-                addLabel: '新建章节',
-                remove: !saving.value && !treeBusy.value
-              }
-            : canAddChapter || canArchive
-              ? {
-                  add: canAddChapter,
-                  addLabel: '新建章节',
-                  archive: canArchive
-                }
-              : false,
-        children:
-          source === 'online' && item.canViewPrivate
-            ? [
-                ...versions.filter((version) => version.status === 'draft'),
-                ...versions.filter((version) => version.status !== 'draft')
-              ].map((version) => ({
-                type: 'version',
-                id: `${key}:version:${version.id}`,
-                courseKey: key,
-                revisionId: version.id,
-                item,
-                source,
-                version,
-                label: `${
-                  version.status === 'draft'
-                    ? '草稿版本'
-                    : `${version.revision_no == null ? '版本号未提供' : `V${version.revision_no}`} · ${versionStatus(version.status)}`
-                } · ${item.kind === 'workbook' ? '题目册' : item.kind === 'lecture' ? '讲义' : '类型未知'}`,
-                actions:
-                  canAddChapter && version.status === 'draft'
-                    ? {
-                        add: true,
-                        addLabel: '新建章节'
-                      }
-                    : false,
-                loading: treeLoadingKeys.value.has(`${key}:version:${version.id}`),
-                children: makeChapterNodes(
-                  item,
-                  source,
-                  key,
-                  ownsContext.value &&
-                    lecture.value?.key === key &&
-                    revision.value?.id === version.id
-                    ? chapters.value
-                    : lectureTrees.value.get(`${key}:version:${version.id}`) || [],
-                  ownsContext.value &&
-                    lecture.value?.key === key &&
-                    revision.value?.id === version.id &&
-                    canEdit.value &&
-                    !saving.value,
-                  version.id
-                )
-              }))
-            : makeChapterNodes(
-                item,
-                source,
-                key,
-                active
-                  ? chapters.value
-                  : source === 'local'
-                    ? item.chapters
-                    : lectureTrees.value.get(key) || [],
-                editable
-              )
-      };
-    })
-  }))
-);
-
-function versionStatus(status) {
-  return (
-    {
-      draft: '草稿',
-      pending: '待审核',
-      approved: '已通过',
-      rejected: '已驳回'
-    }[status] ||
-    status ||
-    '状态未知'
-  );
-}
-
-function makeChapterNodes(item, source, key, tree, editable, versionId = null) {
-  const versionKey = versionId == null ? key : `${key}:version:${versionId}`;
-  return tree.map((chapter) => ({
-    type: 'chapter',
-    id: `${versionKey}:${chapter.occurrence_id}`,
-    occurrenceId: chapter.occurrence_id,
-    label: chapter.title || chapter.slug || '未命名章节',
-    courseKey: key,
-    versionId,
-    item,
-    source,
-    actions: editable
-      ? {
-          add: true,
-          move: true,
-          remove: true
-        }
-      : false,
-    children: chapter.sections.map((section) => ({
-      type: 'section',
-      id: `${versionKey}:${section.occurrence_id}`,
-      occurrenceId: section.occurrence_id,
-      label: section.title || section.slug || '未命名小节',
-      courseKey: key,
-      versionId,
-      item,
-      source,
-      actions: editable
-        ? {
-            move: true,
-            remove: true
-          }
-        : false
-    }))
-  }));
-}
-const selectedKey = computed(() => {
-  if (summaryId.value != null) {
-    return `lecture:online:${summaryId.value}`;
-  }
-  const key = lecture.value?.key;
-  const versionKey =
-    lecture.value?.hasPrivateAccess && revision.value?.id
-      ? `${key}:version:${revision.value.id}`
-      : key;
-  return selected.value.type === 'lecture'
-    ? versionKey === key
-      ? `lecture:${key}`
-      : `version:${versionKey}`
-    : `${selected.value.type}:${versionKey}:${selected.value.id}`;
-});
-const selectedChapter = computed({
-  get: () =>
-    chapters.value.find((item) => item.occurrence_id === selected.value.id) ||
-    chapters.value.find((item) =>
-      item.sections.some((section) => section.occurrence_id === selected.value.id)
-    ),
-  set: (chapter) => {
-    const index = chapters.value.findIndex((item) => item.occurrence_id === chapter.occurrence_id);
-    if (index >= 0) {
-      chapters.value[index] = chapter;
-    }
-  }
-});
-const selectedSection = computed({
-  get: () =>
-    selectedChapter.value?.sections.find((item) => item.occurrence_id === selected.value.id),
-  set: (section) => {
-    const sections = selectedChapter.value?.sections;
-    const index = sections?.findIndex((item) => item.occurrence_id === section.occurrence_id) ?? -1;
-    if (index >= 0) {
-      sections[index] = section;
-    }
-  }
-});
-
-const { leaveOpen, confirmLeave, finishLeave } = useWorkbenchGuard({
-  dirty,
+const {
+  topbarRef,
+  bookGroup,
+  selectBookGroup,
+  sectionPanel,
+  coverInput,
+  treeNodes,
+  currentDirectory,
+  bookTitle,
+  contentsTitle,
+  canBrowseOnline,
+  selectedKey,
+  treeLoading,
+  treeErrors,
+  loading,
+  contentLoading,
   saving,
-  busy: () => archiveBusy.value,
-  blocked: () => loading.value
-});
-
-async function loadLectures() {
-  const sequence = ++listSequence;
-  if (canManageAll.value) {
-    loadManagedLectures(sequence);
-  }
-  listLoading.value = {
-    local: true,
-    online: true
-  };
-  listErrors.value = {
-    local: '',
-    online: ''
-  };
-  let publicItems = null;
-  let privateItems = null;
-  const updateOnline = () => {
-    if (sequence !== listSequence || !privateItems) {
-      return;
-    }
-    const publicById = new Map((publicItems || []).map((item) => [item.id, item]));
-    const previousById = new Map(lectures.value.map((item) => [item.id, item]));
-    lectures.value = privateItems.map((item) => ({
-      ...publicById.get(item.id),
-      ...item,
-      isPublic: publicItems
-        ? publicById.has(item.id)
-        : Boolean(previousById.get(item.id)?.isPublic),
-      canViewPrivate: true
-    }));
-  };
-  const localPromise = listLocalLectures().then((items) => {
-    if (sequence === listSequence) {
-      localLectures.value = items;
-    }
-    return items;
-  });
-  const onlinePromise = (canBrowseOnline.value ? bookApi.list() : Promise.resolve([])).then(
-    (items) => {
-      publicItems = items;
-      updateOnline();
-      return items;
-    }
-  );
-  const minePromise = (canBrowseOnline.value ? bookApi.mine() : Promise.resolve([])).then(
-    (items) => {
-      privateItems = items;
-      updateOnline();
-      if (sequence === listSequence) {
-        preloadCourseVersions(items, sequence);
-      }
-      return items;
-    }
-  );
-  localPromise.then(
-    () => {
-      if (sequence === listSequence) {
-        listLoading.value = {
-          ...listLoading.value,
-          local: false
-        };
-      }
-    },
-    () => {
-      if (sequence !== listSequence) {
-        return;
-      }
-      listLoading.value = {
-        ...listLoading.value,
-        local: false
-      };
-      listErrors.value = {
-        ...listErrors.value,
-        local: '本地图书加载失败'
-      };
-    }
-  );
-  Promise.allSettled([onlinePromise, minePromise]).then(([online, mine]) => {
-    if (sequence !== listSequence) {
-      return;
-    }
-    let error = '';
-    if (online.status === 'rejected' && mine.status === 'rejected') {
-      error = '我创作的图书加载失败';
-    } else if (online.status === 'rejected') {
-      error = '我创作的图书加载失败';
-    } else if (mine.status === 'rejected') {
-      error = '我创作的图书加载失败';
-    }
-    listLoading.value = {
-      ...listLoading.value,
-      online: false
-    };
-    listErrors.value = {
-      ...listErrors.value,
-      online: error
-    };
-  });
-  const [local, online, mine, categoryList] = await Promise.allSettled([
-    localPromise,
-    onlinePromise,
-    minePromise,
-    managementApi.categories('book')
-  ]);
-  if (sequence !== listSequence) {
-    return;
-  }
-  const errors = [];
-  const sectionErrors = {
-    local: '',
-    online: ''
-  };
-  if (local.status === 'fulfilled') {
-    localLectures.value = local.value;
-  } else {
-    sectionErrors.local = '本地图书加载失败';
-    errors.push(sectionErrors.local);
-  }
-  if (online.status === 'rejected') {
-    sectionErrors.online = '我创作的图书加载失败';
-    errors.push(sectionErrors.online);
-  }
-  if (mine.status === 'rejected') {
-    sectionErrors.online = '我创作的图书加载失败';
-    errors.push('我创作的图书加载失败');
-  }
-  listErrors.value = sectionErrors;
-  listLoading.value = {
-    local: false,
-    online: false
-  };
-  if (categoryList.status === 'fulfilled') {
-    categories.value = categoryList.value;
-  }
-  if (errors.length) {
-    notify(errors.join('；'), 'error');
-  }
-}
-
-async function loadManagedLectures(sequence) {
-  managedLoading.value = true;
-  managedError.value = '';
-  try {
-    const result = await bookApi.manage();
-    if (!Array.isArray(result)) {
-      throw new Error('全部图书列表格式不正确');
-    }
-    if (sequence === listSequence && canManageAll.value) {
-      managedLectures.value = result;
-    }
-  } catch (error) {
-    if (sequence === listSequence && canManageAll.value) {
-      managedError.value = error.message || '全部图书加载失败';
-    }
-  } finally {
-    if (sequence === listSequence) {
-      managedLoading.value = false;
-    }
-  }
-}
-
-async function openManageSummary(item, skipConfirm = false) {
-  if (!canManageAll.value || loading.value || saving.value || createOpen.value) {
-    return;
-  }
-  if (!skipConfirm && !(await confirmLeave())) {
-    return;
-  }
-  if (dirty.value) {
-    discard();
-  }
-  const current = ++summarySequence;
-  summaryId.value = item.id;
-  summaryItem.value = null;
-  summaryError.value = '';
-  summaryLoading.value = true;
-  lecture.value = null;
-  revision.value = null;
-  chapters.value = [];
-  baseline.value = '';
-  try {
-    const result = await bookApi.manage();
-    if (!Array.isArray(result)) {
-      throw new Error('全部图书列表格式不正确');
-    }
-    const found = result.find((entry) => entry.id === item.id);
-    if (!found) {
-      throw new Error('图书不存在或已被删除');
-    }
-    if (current !== summarySequence || !canManageAll.value) {
-      return;
-    }
-    managedLectures.value = result;
-    summaryItem.value = found;
-  } catch (error) {
-    if (current === summarySequence) {
-      summaryError.value = error.message || '图书信息加载失败';
-    }
-  } finally {
-    if (current === summarySequence) {
-      summaryLoading.value = false;
-    }
-  }
-}
-
-async function openManagedEditor() {
-  if (!summaryItem.value) {
-    return;
-  }
-  const managed = summaryItem.value;
-  const item = {
-    ...lectures.value.find((entry) => entry.id === managed.id),
-    ...managed,
-    canViewPrivate: true
-  };
-  if (await selectLecture(item, 'online')) {
-    summarySequence++;
-    summaryId.value = null;
-  }
-}
-
-async function getCourseVersions(item) {
-  const key = `online:${item.id}`;
-  if (lectureVersions.value.has(key)) {
-    return lectureVersions.value.get(key);
-  }
-  if (versionRequests.has(key)) {
-    return versionRequests.get(key);
-  }
-  const epoch = treeEpoch;
-  const promise = bookApi
-    .revisions(item.id)
-    .then((versions) => {
-      if (!Array.isArray(versions)) {
-        throw new Error('课程版本列表不完整');
-      }
-      if (epoch === treeEpoch) {
-        lectureVersions.value = new Map(lectureVersions.value).set(key, versions);
-        const errors = new Set(versionNameErrors.value);
-        errors.delete(key);
-        versionNameErrors.value = errors;
-      }
-      return versions;
-    })
-    .catch((err) => {
-      if (epoch === treeEpoch) {
-        versionNameErrors.value = new Set(versionNameErrors.value).add(key);
-      }
-      throw err;
-    })
-    .finally(() => {
-      if (versionRequests.get(key) === promise) {
-        versionRequests.delete(key);
-      }
-    });
-  versionRequests.set(key, promise);
-  return promise;
-}
-
-function preloadCourseVersions(items, sequence) {
-  let index = 0;
-  const loadNext = async () => {
-    while (sequence === listSequence && index < items.length) {
-      const item = items[index++];
-      try {
-        await getCourseVersions(item);
-      } catch {
-        // 节点会显示加载错误并允许重试
-      }
-    }
-  };
-  for (let i = 0; i < Math.min(4, items.length); i++) {
-    loadNext();
-  }
-}
-
-async function selectLecture(item, source, force = false, discardConfirmed = false) {
-  if (source === 'online' && !canBrowseOnline.value) {
-    return false;
-  }
-  if (loading.value || saving.value || createOpen.value) {
-    return false;
-  }
-  const key = `${source}:${item.id}`;
-  if (
-    !force &&
-    ownsContext.value &&
-    lecture.value?.key === key &&
-    revision.value &&
-    (source === 'local' || lecture.value.hasPrivateAccess || !item.canViewPrivate)
-  ) {
-    return true;
-  }
-  if (!discardConfirmed && !(await confirmLeave())) {
-    return false;
-  }
-  const sequence = ++loadSequence;
-  draftRefreshSequence++;
-  loading.value = true;
-  loadingKey.value = key;
-  try {
-    let data;
-    let canEditLecture = false;
-    let pending = null;
-    if (source === 'local') {
-      data = JSON.parse(JSON.stringify(item));
-      data.revision.metadata = {
-        ...(data.revision.metadata || {})
-      };
-      if (typeof data.cover === 'string') {
-        if (data.cover) {
-          data.revision.metadata.cover = data.cover;
-        } else {
-          delete data.revision.metadata.cover;
-        }
-      }
-      for (const chapter of data.chapters) {
-        for (const section of chapter.sections) {
-          if (typeof section.source === 'string') {
-            continue;
-          }
-          const blocks = section.blocks;
-          if (
-            !Array.isArray(blocks) ||
-            blocks.length > 1 ||
-            blocks.some(
-              (block) =>
-                block.block_type !== 'author' ||
-                block.animation != null ||
-                typeof block.source !== 'string'
-            )
-          ) {
-            throw new Error('本地课程包含旧版引用或动画，暂不能安全转换，原数据已保留');
-          }
-          section.source = blocks[0]?.source || '';
-          delete section.blocks;
-        }
-      }
-    } else if (item.canViewPrivate && authStatus.value === 'authenticated') {
-      const [versions, collaborators] = await Promise.all([
-        force ? bookApi.revisions(item.id) : getCourseVersions(item),
-        bookApi.collaborators(item.id)
-      ]);
-      if (!versions.length) {
-        throw new Error('该在线课程暂无版本');
-      }
-      if (sequence !== loadSequence) {
-        return false;
-      }
-      lectureVersions.value = new Map(lectureVersions.value).set(key, versions);
-      pending = versions.find((version) => version.status === 'pending')?.id || null;
-      canEditLecture =
-        currentUser.value?.role === 'super_admin' ||
-        item.owner_id === currentUser.value?.id ||
-        collaborators.some(
-          (entry) => entry.user_id === currentUser.value?.id && entry.permission === 'edit'
-        );
-      if (!canEditLecture && item.isPublic) {
-        data = await bookApi.outline(item.slug);
-      } else {
-        data = await bookApi.outline(
-          item.slug,
-          (canEditLecture
-            ? versions.find((version) => version.status === 'draft') || versions[0]
-            : versions[0]
-          ).id
-        );
-      }
-    } else {
-      data = await bookApi.outline(item.slug);
-    }
-    if (sequence !== loadSequence) {
-      return false;
-    }
-    if (
-      source === 'online' &&
-      (String(data.book?.id) !== String(item.id) ||
-        !['lecture', 'workbook'].includes(data.book?.kind))
-    ) {
-      throw new Error('图书信息不完整或不匹配，请刷新后重试');
-    }
-    lecture.value = {
-      id: item.id,
-      slug: item.slug || data.book?.slug,
-      kind: source === 'local' ? (item.kind ?? item.revision?.kind ?? 'lecture') : data.book.kind,
-      key,
-      isLocal: source === 'local',
-      ownerUserId: source === 'online' ? (currentUser.value?.id ?? null) : null,
-      lectureOwnerId: item.owner_id,
-      publicationStatus: item.publication_status,
-      editVersion: item.editVersion,
-      canEdit: canEditLecture,
-      permissionValid: true,
-      hasPrivateAccess: source === 'online' && Boolean(item.canViewPrivate)
-    };
-    revision.value = JSON.parse(JSON.stringify(data.revision));
-    pendingSnapshotId.value = pending;
-    chapters.value = JSON.parse(JSON.stringify(data.chapters));
-    const treeKey =
-      source === 'online' && item.canViewPrivate ? `${key}:version:${data.revision.id}` : key;
-    lectureTrees.value = new Map(lectureTrees.value).set(
-      treeKey,
-      JSON.parse(JSON.stringify(data.chapters))
-    );
-    selected.value = {
-      type: 'lecture',
-      id: ''
-    };
-    baseline.value = snapshot();
-    onlineConflict.value = false;
-    return true;
-  } catch (err) {
-    if (sequence === loadSequence) {
-      notify(err.message || '图书加载失败', 'error');
-    }
-    return false;
-  } finally {
-    if (sequence === loadSequence) {
-      loading.value = false;
-      loadingKey.value = '';
-    }
-  }
-}
-
-async function selectRevision(node) {
-  if (!canBrowseOnline.value) {
-    return false;
-  }
-  if (loading.value || saving.value || createOpen.value) {
-    return false;
-  }
-  if (
-    ownsContext.value &&
-    lecture.value?.key === node.courseKey &&
-    revision.value?.id === node.revisionId
-  ) {
-    return true;
-  }
-  if (!(await confirmLeave())) {
-    return false;
-  }
-  const sequence = ++loadSequence;
-  draftRefreshSequence++;
-  loading.value = true;
-  loadingKey.value = node.courseKey;
-  try {
-    const [data, collaborators] = await Promise.all([
-      bookApi.outline(node.item.slug, node.revisionId),
-      bookApi.collaborators(node.item.id)
-    ]);
-    if (sequence !== loadSequence) {
-      return false;
-    }
-    if (
-      data.revision?.id !== node.revisionId ||
-      data.revision?.book_id !== node.item.id ||
-      data.book?.id !== node.item.id ||
-      !['lecture', 'workbook'].includes(data.book?.kind) ||
-      !Array.isArray(data.chapters)
-    ) {
-      throw new Error('版本数据不匹配');
-    }
-    const editable =
-      currentUser.value?.role === 'super_admin' ||
-      node.item.owner_id === currentUser.value?.id ||
-      collaborators.some(
-        (entry) => entry.user_id === currentUser.value?.id && entry.permission === 'edit'
-      );
-    lecture.value = {
-      id: node.item.id,
-      slug: node.item.slug,
-      kind: data.book.kind,
-      key: node.courseKey,
-      isLocal: false,
-      ownerUserId: currentUser.value?.id ?? null,
-      lectureOwnerId: node.item.owner_id,
-      publicationStatus: node.item.publication_status,
-      canEdit: editable,
-      permissionValid: true,
-      hasPrivateAccess: true
-    };
-    revision.value = data.revision;
-    chapters.value = data.chapters;
-    lectureTrees.value = new Map(lectureTrees.value).set(
-      node.id,
-      JSON.parse(JSON.stringify(data.chapters))
-    );
-    pendingSnapshotId.value =
-      (lectureVersions.value.get(node.courseKey) || []).find(
-        (version) => version.status === 'pending'
-      )?.id || null;
-    selected.value = {
-      type: 'lecture',
-      id: ''
-    };
-    baseline.value = snapshot();
-    onlineConflict.value = false;
-    return true;
-  } catch (err) {
-    if (sequence === loadSequence) {
-      notify(err.message || '版本加载失败', 'error');
-    }
-    return false;
-  } finally {
-    if (sequence === loadSequence) {
-      loading.value = false;
-      loadingKey.value = '';
-    }
-  }
-}
-
-function closeLectureImport() {
-  importSequence++;
-  importOpen.value = false;
-  importFile.value = null;
-  importName.value = '';
-  importSlug.value = '';
-  importError.value = '';
-  importReading.value = false;
-  importUncertain.value = false;
-}
-function openLectureImport(node) {
-  if (
-    node.type !== 'group' ||
-    !['local', 'online'].includes(node.id) ||
-    (node.id === 'online' && !canCreateOnline.value) ||
-    saving.value
-  ) {
-    return;
-  }
-  closeLectureImport();
-  importSource.value = node.id;
-  importOpen.value = true;
-}
-async function readLectureImport(event) {
-  if (saving.value || importUncertain.value) {
-    return;
-  }
-  const sequence = ++importSequence;
-  try {
-    const file = event?.target?.files?.[0];
-    if (!file) {
-      return;
-    }
-    importFile.value = null;
-    importName.value = file.name;
-    importSlug.value = '';
-    importError.value = '';
-    importReading.value = true;
-    let data;
-    try {
-      data = JSON.parse(await file.text());
-    } catch (error) {
-      if (error instanceof SyntaxError) {
-        throw new Error('文件不是有效的 JSON，请选择图书导出文件');
-      }
-      throw error;
-    }
-    if (sequence !== importSequence) {
-      return;
-    }
-    importFile.value = validatePortableLecture(data);
-    importSlug.value = importFile.value.book.slug;
-  } catch (error) {
-    if (sequence === importSequence) {
-      importFile.value = null;
-      importError.value = `无法导入图书：${error?.message || '文件读取失败'}`;
-    }
-  } finally {
-    if (sequence === importSequence) {
-      importReading.value = false;
-    }
-  }
-}
-async function submitLectureImport() {
-  if (
-    !importOpen.value ||
-    !importFile.value ||
-    importReading.value ||
-    importUncertain.value ||
-    saving.value
-  ) {
-    return;
-  }
-  if (importSource.value === 'online' && !canCreateOnline.value) {
-    return;
-  }
-  let data = {
-    ...importFile.value,
-    book: {
-      ...importFile.value.book,
-      slug: importSlug.value.trim()
-    }
-  };
-  try {
-    data = validatePortableLecture(data);
-  } catch (error) {
-    importError.value = error.message;
-    return;
-  }
-  const source = importSource.value;
-  const epoch = identityEpoch;
-  saving.value = true;
-  importError.value = '';
-  try {
-    if (source === 'local') {
-      await createLocalLecture(portableToLocalLecture(data));
-      closeLectureImport();
-      notify('本地图书已导入', 'success');
-      await loadLectures();
-    } else {
-      const result = await bookApi.importBook(data);
-      if (epoch !== identityEpoch) {
-        notify('导入请求已完成，账号已变化，请核对图书列表', 'warn', 0);
-        return;
-      }
-      if (!result?.book?.id || !result?.revision?.id) {
-        importUncertain.value = true;
-        importError.value = '导入结果未确认，请刷新列表核对后再操作';
-        return;
-      }
-      closeLectureImport();
-      notify('图书已导入为新草稿', 'success');
-      await loadLectures();
-    }
-    treeRef.value?.expand('group', source);
-  } catch (error) {
-    if (source === 'online' && epoch !== identityEpoch) {
-      notify('导入结果未确认，请重新核对图书列表', 'warn', 0);
-    } else if (source === 'online' && ![400, 401, 403, 404, 409, 413, 422].includes(error.status)) {
-      importUncertain.value = true;
-      importError.value = '导入结果未确认，请刷新列表核对后再操作';
-    } else {
-      importError.value =
-        error.status === 409 ? '图书标识已存在，请修改后重试' : error.message || '导入失败';
-    }
-  } finally {
-    saving.value = false;
-  }
-}
-async function exportLecture() {
-  if (
-    !lecture.value ||
-    !revision.value ||
-    !ownsContext.value ||
-    isArchived.value ||
-    saving.value ||
-    loading.value
-  ) {
-    return;
-  }
-  if (dirty.value) {
-    notify('请先保存所有修改，再导出图书', 'warn');
-    return;
-  }
-  const context = lecture.value;
-  const revisionId = revision.value.id;
-  const epoch = identityEpoch;
-  saving.value = true;
-  try {
-    let data;
-    if (context.isLocal) {
-      const stored = (await listLocalLectures()).find((item) => item.id === context.id);
-      if (!stored || stored.editVersion !== context.editVersion) {
-        throw new Error('本地图书已发生变化，请重新读取后导出');
-      }
-      data = localLectureToPortable(stored);
-    } else {
-      data = validatePortableLecture(await bookApi.exportRevision(revisionId));
-    }
-    checkExportMetadata(data.book.metadata);
-    if (epoch !== identityEpoch || lecture.value !== context || dirty.value) {
-      throw new Error('图书状态已变化，请重新确认后导出');
-    }
-    const url = URL.createObjectURL(
-      new Blob([JSON.stringify(data, null, 2)], {
-        type: 'application/json'
-      })
-    );
-    try {
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `${data.book.slug}.json`;
-      link.click();
-    } finally {
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
-  } catch (error) {
-    notify(error.message || '导出失败', 'error');
-  } finally {
-    saving.value = false;
-  }
-}
-
-async function openCreate(source) {
-  if (source === 'online' && !canCreateOnline.value) {
-    return;
-  }
-  if (!(await confirmLeave())) {
-    return;
-  }
-  createSource.value = source;
-  createForm.value = {
-    title: '',
-    slug: '',
-    kind: 'lecture'
-  };
-  createOpen.value = true;
-}
-
-async function createLecture() {
-  if (saving.value) {
-    return;
-  }
-  if (createSource.value === 'online' && !canCreateOnline.value) {
-    notify('当前账号无权新建在线课程', 'warn');
-    return;
-  }
-  const title = createForm.value.title.trim();
-  const slug = createForm.value.slug.trim();
-  if (!title || !slug || !['lecture', 'workbook'].includes(createForm.value.kind)) {
-    notify('请填写图书名称、标识并选择有效类型', 'warn');
-    return;
-  }
-  saving.value = true;
-  const source = createSource.value;
-  const epoch = identityEpoch;
-  listSequence++;
-  try {
-    let item;
-    if (source === 'local') {
-      item = {
-        id: crypto.randomUUID(),
-        slug,
-        kind: createForm.value.kind,
-        editVersion: 1,
-        sourceLectureId: null,
-        sourceRevisionId: null,
-        revision: {
-          title,
-          subtitle: '',
-          descr: '',
-          category_id: null,
-          metadata: {},
-          change_note: ''
-        },
-        chapters: []
-      };
-      await createLocalLecture(item);
-      localLectures.value = [...localLectures.value, item];
-    } else {
-      const result = await bookApi.create({
-        title,
-        slug,
-        kind: createForm.value.kind
-      });
-      if (epoch !== identityEpoch) {
-        notify('课程已创建，账号状态已变化，请重新加载列表', 'warn');
-        return;
-      }
-      if (
-        !result?.book?.id ||
-        result.book.kind !== createForm.value.kind ||
-        !result?.revision?.id
-      ) {
-        throw new Error('图书创建结果不完整，请刷新列表核对');
-      }
-      item = {
-        ...result.book,
-        title: result.revision.title,
-        canViewPrivate: true
-      };
-      lectures.value = [...lectures.value.filter((entry) => entry.id !== item.id), item];
-    }
-    createOpen.value = false;
-    treeRef.value?.expand('group', source);
-    loadLectures();
-    saving.value = false;
-    await selectLecture(item, source, false, true);
-    notify(source === 'local' ? '本地课程已创建' : '在线课程草稿已创建', 'success');
-  } catch (err) {
-    notify(err.message || '创建课程失败', 'error');
-  } finally {
-    saving.value = false;
-  }
-}
-
-function openDownload() {
-  if (
-    !lecture.value ||
-    !ownsContext.value ||
-    lecture.value.isLocal ||
-    isArchived.value ||
-    saving.value ||
-    loading.value ||
-    createOpen.value
-  ) {
-    return;
-  }
-  downloadSlug.value = lecture.value.slug || '';
-  downloadOpen.value = true;
-}
-
-async function downloadLecture() {
-  if (
-    !downloadOpen.value ||
-    !lecture.value ||
-    !ownsContext.value ||
-    lecture.value.isLocal ||
-    isArchived.value ||
-    saving.value ||
-    loading.value ||
-    createOpen.value
-  ) {
-    return;
-  }
-  if (dirty.value) {
-    notify('请先保存所有修改，再下载图书', 'warn');
-    return;
-  }
-  const context = lecture.value;
-  const revisionId = revision.value.id;
-  saving.value = true;
-  try {
-    const data = await bookApi.exportRevision(revisionId);
-    if (lecture.value !== context || revision.value?.id !== revisionId || dirty.value) {
-      throw new Error('图书状态已变化，请重新确认后下载');
-    }
-    const record = portableToLocalLecture(data);
-    record.slug = downloadSlug.value.trim();
-    record.sourceLectureId = context.id;
-    record.sourceRevisionId = revisionId;
-    await createLocalLecture(record);
-    localLectures.value = await listLocalLectures();
-    downloadOpen.value = false;
-    treeRef.value?.expand('group', 'local');
-    notify('已下载到本地，可选择本地课程进行修改', 'success');
-  } catch (err) {
-    notify(err.message || '下载图书失败', 'error');
-  } finally {
-    saving.value = false;
-  }
-}
-
-function validateDraft() {
-  const issues = [];
-  const value = (input) => (typeof input === 'string' ? input.trim() : '');
-  const counts = (items) => {
-    const result = new Map();
-    for (const item of items) {
-      const slug = value(item.slug);
-      if (slug) {
-        result.set(slug, (result.get(slug) || 0) + 1);
-      }
-    }
-    return result;
-  };
-  if (!value(revision.value.title)) {
-    issues.push('图书：请填写图书名称');
-  }
-  if (!['lecture', 'workbook'].includes(lecture.value?.kind)) {
-    issues.push('图书：请选择有效的图书类型');
-  }
-  if (lecture.value?.isLocal && !value(lecture.value.slug)) {
-    issues.push('图书：请填写图书标识');
-  }
-  const chapterCounts = counts(chapters.value);
-  chapters.value.forEach((chapter, chapterIndex) => {
-    const chapterTitle = value(chapter.title);
-    const chapterName = `第 ${chapterIndex + 1} 章${chapterTitle ? `「${chapterTitle}」` : ''}`;
-    const chapterSlug = value(chapter.slug);
-    const missing = [];
-    if (!chapterTitle) {
-      missing.push('章节名称');
-    }
-    if (!chapterSlug) {
-      missing.push('章节标识');
-    }
-    if (missing.length) {
-      issues.push(`${chapterName}：请填写${missing.join('、')}`);
-    }
-    if (chapterSlug && chapterCounts.get(chapterSlug) > 1) {
-      issues.push(`${chapterName}：章节标识「${chapterSlug}」重复`);
-    }
-    const sectionCounts = counts(chapter.sections);
-    chapter.sections.forEach((section, sectionIndex) => {
-      const sectionTitle = value(section.title);
-      const sectionName = `${chapterName} / 第 ${sectionIndex + 1} 小节${sectionTitle ? `「${sectionTitle}」` : ''}`;
-      const sectionSlug = value(section.slug);
-      const sectionMissing = [];
-      if (!sectionTitle) {
-        sectionMissing.push('小节标题');
-      }
-      if (!sectionSlug) {
-        sectionMissing.push('小节标识');
-      }
-      if (sectionMissing.length) {
-        issues.push(`${sectionName}：请填写${sectionMissing.join('、')}`);
-      }
-      if (sectionSlug && sectionCounts.get(sectionSlug) > 1) {
-        issues.push(`${sectionName}：小节标识「${sectionSlug}」在本章节中重复`);
-      }
-    });
-  });
-  return issues;
-}
-
-async function save() {
-  if (!canEdit.value || saving.value || !dirty.value) {
-    return;
-  }
-  if (sectionPanel.value?.validateForSave() === false) {
-    return;
-  }
-  if (!lecture.value.isLocal && selected.value.type === 'section') {
-    await saveCurrentSection();
-    return;
-  }
-  const issues = validateDraft();
-  if (issues.length) {
-    notify(
-      `保存会检查整份图书，请补齐所有必填项并解决图书、章节或小节标识重复：\n${issues.join('\n')}`,
-      'warn',
-      0
-    );
-    return;
-  }
-  const submitted = snapshot();
-  const data = JSON.parse(submitted);
-  const epoch = identityEpoch;
-  draftRefreshSequence++;
-  saving.value = true;
-  try {
-    if (lecture.value.isLocal) {
-      const current = localLectures.value.find((item) => item.id === lecture.value.id);
-      if (!current) {
-        throw new Error('本地课程不存在，请先备份当前内容');
-      }
-      const record = {
-        ...current,
-        slug: data.slug,
-        cover:
-          typeof data.revision.metadata?.cover === 'string' ? data.revision.metadata.cover : '',
-        revision: Object.fromEntries(
-          Object.entries(data.revision).filter(([key]) => key !== 'typst_version')
-        ),
-        chapters: data.chapters
-      };
-      const version = await saveLocalLecture(record, lecture.value.editVersion);
-      lecture.value.editVersion = version;
-      localLectures.value = localLectures.value.map((item) =>
-        item.id === record.id
-          ? {
-              ...record,
-              editVersion: version
-            }
-          : item
-      );
-      baseline.value = submitted;
-    } else {
-      if (onlineConflict.value) {
-        throw new Error('请先备份并重新读取在线版本');
-      }
-      const payload = bookSaveBody(data.revision, data.chapters);
-      const saved = JSON.parse(baseline.value);
-      const savedSections = new Map(
-        saved.chapters
-          .flatMap((chapter) => chapter.sections)
-          .map((section) => [section.occurrence_id, section])
-      );
-      for (const chapter of payload.chapters) {
-        for (const section of chapter.sections) {
-          const previous = savedSections.get(section.occurrence_id);
-          if (previous && section.source === previous.source) {
-            delete section.source;
-          }
-          if (previous && section.animation_source === previous.animation_source) {
-            delete section.animation_source;
-          }
-        }
-      }
-      const result = await bookApi.saveRevision(data.revision.id, payload);
-      if (epoch !== identityEpoch) {
-        onlineConflict.value = true;
-        notify('账号状态已变化，当前修改已保留，请重新核对保存结果', 'warn', 0);
-        return;
-      }
-      if (
-        !Number.isInteger(result?.revision?.edit_version) ||
-        !Array.isArray(result.chapters) ||
-        result.chapters.some(
-          (chapter) =>
-            !chapter.occurrence_id ||
-            !Array.isArray(chapter.sections) ||
-            chapter.sections.some((section) => !section.occurrence_id)
-        )
-      ) {
-        onlineConflict.value = true;
-        notify('保存请求已成功，但响应不完整，请先备份当前修改并重新读取', 'warn', 0);
-        return;
-      }
-      lectureTrees.value = new Map(lectureTrees.value).set(
-        `${lecture.value.key}:version:${result.revision.id}`,
-        JSON.parse(JSON.stringify(result.chapters))
-      );
-      const versions = lectureVersions.value.get(lecture.value.key);
-      if (versions) {
-        lectureVersions.value = new Map(lectureVersions.value).set(
-          lecture.value.key,
-          versions.map((version) =>
-            version.id === result.revision.id
-              ? {
-                  ...version,
-                  ...result.revision
-                }
-              : version
-          )
-        );
-      }
-      if (snapshot() === submitted) {
-        const sources = new Map(
-          data.chapters
-            .flatMap((chapter) => chapter.sections)
-            .filter((section) => typeof section.source === 'string')
-            .map((section) => [section.occurrence_id, section.source])
-        );
-        const animations = new Map(
-          data.chapters
-            .flatMap((chapter) => chapter.sections)
-            .filter((section) => typeof section.animation_source === 'string')
-            .map((section) => [section.occurrence_id, section.animation_source])
-        );
-        for (const chapter of result.chapters) {
-          for (const section of chapter.sections) {
-            if (sources.has(section.occurrence_id)) {
-              section.source = sources.get(section.occurrence_id);
-            }
-            if (animations.has(section.occurrence_id)) {
-              section.animation_source = animations.get(section.occurrence_id);
-            }
-          }
-        }
-        revision.value = result.revision;
-        chapters.value = result.chapters;
-        baseline.value = snapshot();
-      } else {
-        onlineConflict.value = true;
-        notify('保存期间内容发生变化，当前修改已保留，请备份后重新读取在线版本', 'warn', 0);
-        return;
-      }
-    }
-    notify(lecture.value.isLocal ? '本地课程已保存' : '在线草稿已保存', 'success');
-  } catch (err) {
-    if (err.status === 409 && !lecture.value.isLocal) {
-      onlineConflict.value = true;
-    }
-    notify(
-      err.status === 409
-        ? `${err.message || '保存冲突'}，当前修改已保留，请核对后重新读取版本`
-        : err.message || '保存失败，当前修改已保留',
-      'error'
-    );
-  } finally {
-    saving.value = false;
-  }
-}
-
-async function saveCurrentSection() {
-  const section = selectedSection.value;
-  const saved = JSON.parse(baseline.value);
-  const oldChapter = saved.chapters.find((chapter) =>
-    chapter.sections.some((item) => item.occurrence_id === section?.occurrence_id)
-  );
-  const oldSection = oldChapter?.sections.find(
-    (item) => item.occurrence_id === section?.occurrence_id
-  );
-  if (!section || !oldSection) {
-    notify('请先保存新建的小节目录', 'warn');
-    return;
-  }
-  if (selectedChapter.value?.occurrence_id !== oldChapter.occurrence_id) {
-    notify('请先保存小节目录的调整', 'warn');
-    return;
-  }
-  if (!section.slug?.trim() || !section.title?.trim()) {
-    notify('请填写小节标识和名称', 'warn');
-    return;
-  }
-  if (onlineConflict.value) {
-    notify('请先备份并重新读取在线版本', 'warn');
-    return;
-  }
-  const sent = JSON.parse(JSON.stringify(section));
-  const epoch = identityEpoch;
-  saving.value = true;
-  draftRefreshSequence++;
-  try {
-    const result = await bookApi.saveSection(revision.value.id, sent.occurrence_id, {
-      edit_version: revision.value.edit_version,
-      slug: sent.slug,
-      tag: sent.tag || '',
-      title: sent.title,
-      summary: sent.summary || '',
-      source: sent.source,
-      animation_source: sent.animation_source || ''
-    });
-    if (
-      epoch !== identityEpoch ||
-      !Number.isInteger(result?.edit_version) ||
-      result?.section?.occurrence_id !== sent.occurrence_id
-    ) {
-      onlineConflict.value = true;
-      notify('保存结果需要重新核对，请先备份当前修改', 'warn', 0);
-      return;
-    }
-    revision.value.edit_version = result.edit_version;
-    saved.revision.edit_version = result.edit_version;
-    Object.assign(oldSection, result.section);
-    if (JSON.stringify(section) === JSON.stringify(sent)) {
-      Object.assign(section, result.section);
-    }
-    baseline.value = JSON.stringify(saved);
-    notify('当前小节已保存', 'success');
-  } catch (err) {
-    if (err.status === 409) {
-      onlineConflict.value = true;
-    }
-    notify(
-      err.status === 409
-        ? `${err.message || '保存冲突'}，当前修改已保留，请核对后重新读取版本`
-        : err.message || '保存失败，当前修改已保留',
-      'error'
-    );
-  } finally {
-    saving.value = false;
-  }
-}
-
-async function updateOnlineCover(cover) {
-  if (!canEditOnline.value || revision.value?.status !== 'draft' || saving.value || loading.value) {
-    return;
-  }
-  if (dirty.value) {
-    notify('请先保存或放弃图书修改，再修改封面', 'warn');
-    return;
-  }
-  if (onlineConflict.value) {
-    notify('请先备份并重新读取在线版本', 'warn');
-    return;
-  }
-  const context = lecture.value;
-  const currentRevision = revision.value;
-  const epoch = identityEpoch;
-  const version = currentRevision.edit_version;
-  saving.value = true;
-  draftRefreshSequence++;
-  try {
-    const result = cover
-      ? await bookApi.setCover(currentRevision.id, version, cover)
-      : await bookApi.removeCover(currentRevision.id, version);
-    if (
-      epoch !== identityEpoch ||
-      lecture.value !== context ||
-      revision.value !== currentRevision ||
-      String(result?.revision_id) !== String(currentRevision.id) ||
-      !Number.isInteger(result?.edit_version) ||
-      result.edit_version <= version ||
-      result.has_cover !== Boolean(cover)
-    ) {
-      onlineConflict.value = true;
-      notify('封面保存结果需要重新核对，请重新读取图书', 'warn', 0);
-      return;
-    }
-    currentRevision.edit_version = result.edit_version;
-    currentRevision.has_cover = result.has_cover;
-    currentRevision.cover_hash = result.cover_hash || '';
-    if (currentRevision.metadata?.cover !== undefined) {
-      const metadata = {
-        ...currentRevision.metadata
-      };
-      delete metadata.cover;
-      currentRevision.metadata = metadata;
-    }
-    baseline.value = snapshot();
-    notify(cover ? '封面已保存' : '封面已删除', 'success');
-  } catch (error) {
-    if (error.status === 409 || !error.status) {
-      onlineConflict.value = true;
-    }
-    notify(
-      error.status === 409
-        ? '图书已发生变化，请重新读取后再修改封面'
-        : !error.status
-          ? '封面保存结果未能确认，请重新读取图书'
-          : error.message || '封面保存失败，请重试',
-      'error'
-    );
-  } finally {
-    saving.value = false;
-  }
-}
-
-async function reloadConflictedLecture() {
-  const item = lectures.value.find((entry) => entry.id === lecture.value?.id);
-  if (item) {
-    await selectLecture(item, 'online', true);
-  }
-}
-
-function discard() {
-  sectionPanel.value?.resetLatexDraft();
-  if (!baseline.value) {
-    return;
-  }
-  const saved = JSON.parse(baseline.value);
-  revision.value = saved.revision;
-  chapters.value = saved.chapters;
-  if (lecture.value?.isLocal) {
-    lecture.value.slug = saved.slug;
-  }
-  selected.value = {
-    type: 'lecture',
-    id: ''
-  };
-}
-
-function closeSubmit() {
-  submitOpen.value = false;
-  clearInterval(submitTimer);
-  submitTimer = null;
-}
-
-function openSubmit() {
-  if (
-    !canEditOnline.value ||
-    !canEdit.value ||
-    saving.value ||
-    pendingSnapshotId.value ||
-    onlineConflict.value
-  ) {
-    return;
-  }
-  if (dirty.value) {
-    notify('请先保存所有修改，再提交审核', 'warn');
-    return;
-  }
-  const versions = lectureVersions.value.get(lecture.value.key);
-  const versionNumbers = versions?.map((version) => version.revision_no);
-  const expectedVersion =
-    versionNumbers?.length &&
-    versionNumbers.every((number) => Number.isSafeInteger(number) && number > 0)
-      ? Math.max(...versionNumbers) + 1
-      : null;
-  submitTarget.value = {
-    id: revision.value.id,
-    editVersion: revision.value.edit_version,
-    title: revision.value.title,
-    expectedVersion,
-    chapterCount: chapters.value.length,
-    sectionCount: chapters.value.reduce((count, chapter) => count + chapter.sections.length, 0)
-  };
-  submitCountdown.value = 5;
-  submitDeadline = Date.now() + 5000;
-  submitOpen.value = true;
-  clearInterval(submitTimer);
-  submitTimer = setInterval(() => {
-    submitCountdown.value = Math.max(0, Math.ceil((submitDeadline - Date.now()) / 1000));
-    if (!submitCountdown.value) {
-      clearInterval(submitTimer);
-      submitTimer = null;
-    }
-  }, 200);
-}
-
-async function submitDraft() {
-  if (
-    !submitOpen.value ||
-    Date.now() < submitDeadline ||
-    !submitTarget.value ||
-    !canEditOnline.value ||
-    !canEdit.value ||
-    dirty.value ||
-    saving.value ||
-    pendingSnapshotId.value ||
-    onlineConflict.value
-  ) {
-    return;
-  }
-  if (
-    revision.value.id !== submitTarget.value.id ||
-    revision.value.edit_version !== submitTarget.value.editVersion
-  ) {
-    closeSubmit();
-    notify('草稿状态已变化，请重新检查后提交', 'warn');
-    return;
-  }
-  draftRefreshSequence++;
-  const epoch = identityEpoch;
-  saving.value = true;
-  try {
-    const result = await bookApi.submitRevision(revision.value.id, revision.value.edit_version);
-    if (epoch !== identityEpoch) {
-      onlineConflict.value = true;
-      notify('账号状态已变化，请重新核对提交结果', 'warn', 0);
-      return;
-    }
-    const submittedRevision = result?.snapshot?.revision || result?.snapshot;
-    if (!submittedRevision?.id || !Number.isInteger(result.draft_edit_version)) {
-      onlineConflict.value = true;
-      notify('提交请求已成功，但响应不完整，请重新读取草稿状态', 'warn', 0);
-      return;
-    }
-    pendingSnapshotId.value = submittedRevision.id;
-    treeEpoch++;
-    treeLoadingKeys.value = new Set();
-    const versions = lectureVersions.value.get(lecture.value.key) || [];
-    lectureVersions.value = new Map(lectureVersions.value).set(lecture.value.key, [
-      submittedRevision,
-      ...versions.filter((item) => item.id !== submittedRevision.id)
-    ]);
-    revision.value.edit_version = result.draft_edit_version;
-    baseline.value = snapshot();
-    closeSubmit();
-    try {
-      const updated = await bookApi.revisions(lecture.value.id);
-      lectureVersions.value = new Map(lectureVersions.value).set(lecture.value.key, updated);
-      const versionLabel = Number.isSafeInteger(submittedRevision.revision_no)
-        ? ` V${submittedRevision.revision_no}`
-        : '';
-      notify(`审核快照${versionLabel}已提交，草稿可继续编辑`, 'success');
-    } catch {
-      const versionLabel = Number.isSafeInteger(submittedRevision.revision_no)
-        ? ` V${submittedRevision.revision_no}`
-        : '';
-      notify(`审核快照${versionLabel}已提交，但版本列表刷新失败，请稍后刷新`, 'warn');
-    }
-  } catch (err) {
-    notify(err.message || '提交审核失败', 'error');
-  } finally {
-    saving.value = false;
-  }
-}
-
-async function refreshDraftOnVisible() {
-  if (
-    document.visibilityState !== 'visible' ||
-    !ownsContext.value ||
-    !lecture.value?.hasPrivateAccess ||
-    authStatus.value !== 'authenticated' ||
-    saving.value ||
-    loading.value
-  ) {
-    return;
-  }
-  const id = revision.value.id;
-  const courseKey = lecture.value.key;
-  const sequence = ++draftRefreshSequence;
-  try {
-    const [latest, versions] = await Promise.all([
-      canEditOnline.value && revision.value?.status === 'draft'
-        ? bookApi.outline(lecture.value.slug, id)
-        : Promise.resolve(null),
-      bookApi.revisions(lecture.value.id)
-    ]);
-    if (
-      sequence !== draftRefreshSequence ||
-      lecture.value?.key !== courseKey ||
-      revision.value?.id !== id ||
-      saving.value
-    ) {
-      return;
-    }
-    lectureVersions.value = new Map(lectureVersions.value).set(courseKey, versions);
-    pendingSnapshotId.value = versions.find((version) => version.status === 'pending')?.id || null;
-    if (!latest) {
-      return;
-    }
-    if (latest.book?.kind !== lecture.value.kind || latest.book?.id !== lecture.value.id) {
-      throw new Error('图书版本类型缺失，请更新服务后重试');
-    }
-    if (latest.revision.edit_version === revision.value.edit_version) {
-      return;
-    }
-    if (dirty.value) {
-      onlineConflict.value = true;
-      notify('在线草稿已更新，当前修改已保留，请备份后重新读取', 'warn', 0);
-      return;
-    }
-    revision.value = latest.revision;
-    chapters.value = latest.chapters;
-    baseline.value = snapshot();
-    lectureTrees.value = new Map(lectureTrees.value).set(
-      `${courseKey}:version:${latest.revision.id}`,
-      JSON.parse(JSON.stringify(latest.chapters))
-    );
-    selected.value = {
-      type: 'lecture',
-      id: ''
-    };
-    notify('在线草稿已更新', 'info');
-  } catch (err) {
-    if (sequence === draftRefreshSequence) {
-      notify(err.message || '检查在线草稿更新失败', 'error');
-    }
-  }
-}
-
-async function refreshTree() {
-  await loadLectures();
-  if (lecture.value?.hasPrivateAccess && authStatus.value === 'authenticated') {
-    await refreshDraftOnVisible();
-  }
-}
-
-function addChapter() {
-  treeRef.value?.expand('group', lecture.value.isLocal ? 'local' : 'online');
-  treeRef.value?.expand('lecture', lecture.value.key);
-  if (lecture.value.hasPrivateAccess) {
-    treeRef.value?.expand('version', `${lecture.value.key}:version:${revision.value.id}`);
-  }
-  const item = {
-    occurrence_id: crypto.randomUUID(),
-    slug: '',
-    title: '',
-    tag: '',
-    summary: '',
-    sections: []
-  };
-  chapters.value.push(item);
-  selected.value = {
-    type: 'chapter',
-    id: item.occurrence_id
-  };
-}
-function addSection(chapter) {
-  const key = lecture.value.hasPrivateAccess
-    ? `${lecture.value.key}:version:${revision.value.id}`
-    : lecture.value.key;
-  treeRef.value?.expand('chapter', `${key}:${chapter.occurrence_id}`);
-  const item = {
-    occurrence_id: crypto.randomUUID(),
-    slug: '',
-    title: '',
-    tag: '',
-    summary: '',
-    source: '',
-    animation_source: ''
-  };
-  chapter.sections.push(item);
-  selected.value = {
-    type: 'section',
-    id: item.occurrence_id
-  };
-}
-function showImportedSections() {
-  if (!lecture.value || !selectedChapter.value) {
-    return;
-  }
-  const key = lecture.value.hasPrivateAccess
-    ? `${lecture.value.key}:version:${revision.value.id}`
-    : lecture.value.key;
-  treeRef.value?.expand('chapter', `${key}:${selectedChapter.value.occurrence_id}`);
-}
-function move(list, index, offset) {
-  const target = index + offset;
-  if (index < 0 || index >= list.length || target < 0 || target >= list.length) {
-    return;
-  }
-  [list[index], list[target]] = [list[target], list[index]];
-}
-function removeChapter(chapter) {
-  chapters.value.splice(chapters.value.indexOf(chapter), 1);
-  selected.value = {
-    type: 'lecture',
-    id: ''
-  };
-}
-function removeSection(chapter, section) {
-  chapter.sections.splice(chapter.sections.indexOf(section), 1);
-  selected.value = {
-    type: 'chapter',
-    id: chapter.occurrence_id
-  };
-}
-
-async function selectTreeNode(node) {
-  if (loading.value || saving.value || createOpen.value) {
-    return;
-  }
-  if (node.type === 'lecture' && node.group === 'all') {
-    await openManageSummary(node.item);
-    return;
-  }
-  if (node.type === 'lecture') {
-    if (await selectLecture(node.item, node.source)) {
-      summarySequence++;
-      summaryId.value = null;
-      selected.value = {
-        type: 'lecture',
-        id: ''
-      };
-    }
-  } else if (node.type === 'version') {
-    if (await selectRevision(node)) {
-      summarySequence++;
-      summaryId.value = null;
-    }
-  } else if (node.type === 'chapter' || node.type === 'section') {
-    if (node.versionId != null) {
-      if (
-        !(await selectRevision({
-          ...node,
-          id: `${node.courseKey}:version:${node.versionId}`,
-          revisionId: node.versionId
-        }))
-      ) {
-        return;
-      }
-    } else if (!(await selectLecture(node.item, node.source))) {
-      return;
-    }
-    if (node.type === 'section' && !lecture.value.isLocal) {
-      const section = chapters.value
-        .flatMap((chapter) => chapter.sections)
-        .find((item) => item.occurrence_id === node.occurrenceId);
-      if (section && typeof section.source !== 'string') {
-        const saved = JSON.parse(baseline.value);
-        const chapter = saved.chapters.find((item) =>
-          item.sections.some((entry) => entry.occurrence_id === node.occurrenceId)
-        );
-        const original = chapter?.sections.find((item) => item.occurrence_id === node.occurrenceId);
-        if (!original) {
-          notify('小节目录已变化，请先保存目录', 'warn');
-          return;
-        }
-        loading.value = true;
-        try {
-          const result = await bookApi.section(
-            lecture.value.slug,
-            revision.value.id,
-            chapter.slug,
-            original.slug,
-            revision.value.edit_version
-          );
-          if (
-            result.occurrence_id !== node.occurrenceId ||
-            result.edit_version !== revision.value.edit_version ||
-            typeof result.source !== 'string'
-          ) {
-            throw new Error('小节内容与目录不一致');
-          }
-          section.source = result.source;
-          section.animation_source = result.animation_source || '';
-          original.source = result.source;
-          original.animation_source = result.animation_source || '';
-          baseline.value = JSON.stringify(saved);
-        } catch (err) {
-          if (err.status === 409) {
-            onlineConflict.value = true;
-          }
-          notify(err.message || '小节加载失败', 'error');
-          return;
-        } finally {
-          loading.value = false;
-        }
-      }
-    }
-    selected.value = {
-      type: node.type,
-      id: node.occurrenceId
-    };
-    summarySequence++;
-    summaryId.value = null;
-  }
-}
-
-function expandTreeNode(node) {
-  if (!canBrowseOnline.value) {
-    return;
-  }
-  if (
-    !['lecture', 'version'].includes(node.type) ||
-    node.source !== 'online' ||
-    treeLoadingKeys.value.has(node.id)
-  ) {
-    return;
-  }
-  if (node.type === 'lecture' && node.item.canViewPrivate && lectureVersions.value.has(node.id)) {
-    return;
-  }
-  if (
-    node.type === 'lecture' &&
-    !node.item.canViewPrivate &&
-    (lecture.value?.key === node.id || lectureTrees.value.has(node.id))
-  ) {
-    return;
-  }
-  if (
-    node.type === 'version' &&
-    ((lecture.value?.key === node.courseKey && revision.value?.id === node.revisionId) ||
-      lectureTrees.value.has(node.id))
-  ) {
-    return;
-  }
-  const epoch = treeEpoch;
-  treeLoadingKeys.value = new Set(treeLoadingKeys.value).add(node.id);
-  requestAnimationFrame(async () => {
-    if (epoch !== treeEpoch) {
-      return;
-    }
-    try {
-      if (node.type === 'lecture' && node.item.canViewPrivate) {
-        const versions = await getCourseVersions(node.item);
-        if (epoch === treeEpoch) {
-          lectureVersions.value = new Map(lectureVersions.value).set(node.id, versions);
-        }
-      } else {
-        const data = await bookApi.outline(
-          node.item.slug,
-          node.type === 'version' ? node.revisionId : undefined
-        );
-        if (epoch === treeEpoch) {
-          lectureTrees.value = new Map(lectureTrees.value).set(node.id, data.chapters);
-        }
-      }
-    } catch (err) {
-      if (epoch === treeEpoch) {
-        notify(err.message || '加载在线课程目录失败', 'error');
-      }
-    } finally {
-      if (epoch === treeEpoch) {
-        const next = new Set(treeLoadingKeys.value);
-        next.delete(node.id);
-        treeLoadingKeys.value = next;
-      }
-    }
-  });
-}
-
-function openDeleteLecture() {
-  const item = lectures.value.find((entry) => entry.id === lecture.value?.id);
-  if (
-    !item ||
-    item.publication_status !== 'archived' ||
-    !canBrowseOnline.value ||
-    currentUser.value?.role !== 'super_admin' ||
-    saving.value
-  ) {
-    return;
-  }
-  if (lecture.value?.id === item.id && dirty.value) {
-    notify('请先保存或放弃该图书的未保存修改，再删除', 'warn');
-    return;
-  }
-  deleteLectureTarget.value = {
-    id: item.id,
-    title: revision.value?.title || item.title || item.slug,
-    userId: currentUser.value.id
-  };
-}
-
-async function confirmDeleteLecture() {
-  const target = deleteLectureTarget.value;
-  const item = lectures.value.find((entry) => entry.id === target?.id);
-  if (
-    !target ||
-    !item ||
-    item.publication_status !== 'archived' ||
-    !canBrowseOnline.value ||
-    currentUser.value?.role !== 'super_admin' ||
-    currentUser.value?.id !== target.userId ||
-    archiveBusy.value ||
-    saving.value
-  ) {
-    return;
-  }
-  if (lecture.value?.id === target.id && dirty.value) {
-    notify('当前图书有未保存的修改，请先处理后再删除', 'warn');
-    return;
-  }
-  const epoch = identityEpoch;
-  archiveBusy.value = true;
-  try {
-    await bookApi.remove(target.id);
-    deleteLectureTarget.value = null;
-    if (epoch !== identityEpoch) {
-      notify('删除请求已完成，账号状态已变化，请重新核对图书列表', 'warn', 0);
-      return;
-    }
-    listSequence++;
-    treeEpoch++;
-    versionRequests.clear();
-    treeLoadingKeys.value = new Set();
-    lectureTrees.value = new Map();
-    lectureVersions.value = new Map();
-    versionNameErrors.value = new Set();
-    lectures.value = lectures.value.filter((entry) => entry.id !== target.id);
-    if (lecture.value?.id === target.id && !lecture.value.isLocal) {
-      lecture.value = null;
-      revision.value = null;
-      chapters.value = [];
-      baseline.value = '';
-      selected.value = {
-        type: 'lecture',
-        id: ''
-      };
-      pendingSnapshotId.value = null;
-      onlineConflict.value = false;
-    }
-    notify('图书已永久删除', 'success');
-    await loadLectures();
-  } catch (err) {
-    if (epoch !== identityEpoch) {
-      notify('删除结果未能确认，请重新核对图书列表', 'warn', 0);
-    } else if (err.status === 404 || err.status === 409) {
-      deleteLectureTarget.value = null;
-      notify(
-        err.status === 404 ? '图书不存在，正在刷新列表' : '图书不再处于归档状态，正在刷新列表',
-        'warn'
-      );
-      await loadLectures();
-    } else {
-      notify(err.message || '删除失败，请稍后重试', 'error');
-    }
-  } finally {
-    archiveBusy.value = false;
-  }
-}
-
-async function restoreLecture() {
-  const context = lecture.value;
-  const item = lectures.value.find((entry) => entry.id === context?.id);
-  if (
-    !context ||
-    !item ||
-    !isArchived.value ||
-    !canBrowseOnline.value ||
-    archiveBusy.value ||
-    saving.value
-  ) {
-    return;
-  }
-  if (currentUser.value?.role !== 'super_admin' && item.owner_id !== currentUser.value?.id) {
-    return;
-  }
-  const epoch = identityEpoch;
-  archiveBusy.value = true;
-  try {
-    const result = await bookApi.restore(item.id);
-    if (epoch !== identityEpoch) {
-      notify('恢复请求已完成，账号状态已变化，请重新核对图书列表', 'warn', 0);
-      return;
-    }
-    if (
-      result?.id === item.id &&
-      ['withdrawn', 'unpublished'].includes(result.publication_status)
-    ) {
-      context.publicationStatus = result.publication_status;
-      lectures.value = lectures.value.map((entry) =>
-        entry.id === item.id
-          ? {
-              ...entry,
-              ...result,
-              isPublic: false
-            }
-          : entry
-      );
-      notify('图书已恢复，当前未公开', 'success');
-    } else {
-      notify('恢复请求已完成，正在重新读取图书状态', 'warn', 0);
-    }
-    await loadLectures();
-  } catch (err) {
-    notify(
-      epoch === identityEpoch
-        ? err.message || '恢复失败，请稍后重试'
-        : '恢复结果未能确认，请重新核对图书列表',
-      'error'
-    );
-  } finally {
-    archiveBusy.value = false;
-  }
-}
-
-function openArchive(node) {
-  const item = lectures.value.find((entry) => entry.id === node.item?.id);
-  if (
-    !item ||
-    item.publication_status === 'archived' ||
-    !canBrowseOnline.value ||
-    archiveBusy.value
-  ) {
-    return;
-  }
-  if (currentUser.value?.role !== 'super_admin' && item.owner_id !== currentUser.value?.id) {
-    return;
-  }
-  if (lecture.value?.key === node.id && dirty.value) {
-    notify('请先保存或放弃该图书的未保存修改，再归档', 'warn');
-    return;
-  }
-  archiveTarget.value = {
-    id: item.id,
-    title: node.label,
-    ownerId: item.owner_id,
-    userId: currentUser.value.id
-  };
-}
-
-async function confirmArchive() {
-  const target = archiveTarget.value;
-  if (
-    !target ||
-    archiveBusy.value ||
-    !canBrowseOnline.value ||
-    currentUser.value?.id !== target.userId
-  ) {
-    return;
-  }
-  if (currentUser.value?.role !== 'super_admin' && currentUser.value?.id !== target.ownerId) {
-    return;
-  }
-  if (lecture.value?.key === `online:${target.id}` && dirty.value) {
-    notify('请先保存或放弃该图书的未保存修改，再归档', 'warn');
-    return;
-  }
-  const epoch = identityEpoch;
-  archiveBusy.value = true;
-  try {
-    const result = await bookApi.setPublication(target.id, {
-      publication_status: 'archived'
-    });
-    if (epoch !== identityEpoch) {
-      archiveTarget.value = null;
-      notify('归档请求已完成，账号状态已变化，请重新核对图书列表', 'warn', 0);
-      return;
-    }
-    listSequence++;
-    archiveTarget.value = null;
-    if (result?.id !== target.id || result?.publication_status !== 'archived') {
-      notify('归档请求已成功，但返回数据不完整，正在重新读取图书列表', 'warn', 0);
-      await loadLectures();
-      return;
-    }
-    if (lecture.value?.id === target.id && !lecture.value.isLocal) {
-      lecture.value.publicationStatus = 'archived';
-    }
-    lectures.value = lectures.value.map((item) =>
-      item.id === target.id
-        ? {
-            ...item,
-            ...result,
-            isPublic: false
-          }
-        : item
-    );
-    treeRef.value?.expand('group', 'archived');
-    if (lecture.value?.key === `online:${target.id}`) {
-      treeRef.value?.expand('lecture', lecture.value.key);
-      if (lecture.value.hasPrivateAccess && revision.value?.id) {
-        treeRef.value?.expand('version', `${lecture.value.key}:version:${revision.value.id}`);
-      }
-    }
-    notify('图书已归档', 'success');
-    await loadLectures();
-  } catch (err) {
-    if (epoch === identityEpoch) {
-      notify(err.message || '归档失败，请稍后重试', 'error');
-    } else {
-      notify('归档结果未能确认，账号状态已变化，请重新核对图书列表', 'warn', 0);
-    }
-  } finally {
-    if (epoch !== identityEpoch) {
-      archiveTarget.value = null;
-    }
-    archiveBusy.value = false;
-  }
-}
-
-async function addTreeNode(node) {
-  if (node.type === 'group') {
-    openCreate(node.id);
-    return;
-  }
-  if (node.type === 'lecture' && lecture.value?.key !== node.id) {
-    if (!(await selectLecture(node.item, node.source))) {
-      return;
-    }
-  }
-  if (node.type === 'lecture' && node.source === 'online' && revision.value?.status !== 'draft') {
-    const draft = (lectureVersions.value.get(node.id) || []).find(
-      (version) => version.status === 'draft'
-    );
-    if (!draft) {
-      notify('该课程暂无可编辑的草稿', 'warn');
-      return;
-    }
-    if (
-      !(await selectRevision({
-        id: `${node.id}:version:${draft.id}`,
-        courseKey: node.id,
-        revisionId: draft.id,
-        item: node.item
-      }))
-    ) {
-      return;
-    }
-  }
-  if (
-    node.type === 'version' &&
-    node.version?.status === 'draft' &&
-    (lecture.value?.key !== node.courseKey || revision.value?.id !== node.revisionId)
-  ) {
-    if (!(await selectRevision(node))) {
-      return;
-    }
-  }
-  if (!canEdit.value || saving.value || lecture.value?.key !== (node.courseKey || node.id)) {
-    return;
-  }
-  if (node.versionId != null && node.versionId !== revision.value?.id) {
-    return;
-  }
-  summarySequence++;
-  summaryId.value = null;
-  if (node.type === 'lecture' || node.type === 'version') {
-    treeRef.value?.expand(
-      'group',
-      node.group === 'all' ? 'all' : lecture.value.isLocal ? 'local' : 'online'
-    );
-    treeRef.value?.expand('lecture', lecture.value.key);
-    addChapter();
-  } else if (node.type === 'chapter') {
-    const chapter = chapters.value.find((item) => item.occurrence_id === node.occurrenceId);
-    if (chapter) {
-      treeRef.value?.expand('chapter', node.id);
-      addSection(chapter);
-    }
-  }
-}
-
-function moveTreeNode({ node, delta }) {
-  if (!canEdit.value || saving.value || lecture.value?.key !== node.courseKey) {
-    return;
-  }
-  if (node.versionId != null && node.versionId !== revision.value?.id) {
-    return;
-  }
-  if (node.type === 'chapter') {
-    move(
-      chapters.value,
-      chapters.value.findIndex((item) => item.occurrence_id === node.occurrenceId),
-      delta
-    );
-  } else if (node.type === 'section') {
-    const chapter = chapters.value.find((item) =>
-      item.sections.some((section) => section.occurrence_id === node.occurrenceId)
-    );
-    if (chapter) {
-      move(
-        chapter.sections,
-        chapter.sections.findIndex((item) => item.occurrence_id === node.occurrenceId),
-        delta
-      );
-    }
-  }
-}
-
-async function askRemoveTreeNode(node) {
-  if (treeBusy.value || saving.value || loading.value || createOpen.value || removeTarget.value) {
-    return;
-  }
-  if (node.versionId != null && node.versionId !== revision.value?.id) {
-    return;
-  }
-  if (node.type === 'lecture' && node.source === 'local') {
-    if (lecture.value?.key === node.id && !(await confirmLeave())) {
-      return;
-    }
-    removeTarget.value = node;
-  } else if (canEdit.value && lecture.value?.key === node.courseKey) {
-    removeTarget.value = node;
-  }
-}
-
-async function confirmRemoveTreeNode() {
-  const node = removeTarget.value;
-  if (!node || treeBusy.value) {
-    return;
-  }
-  if (node.type === 'lecture' && node.source === 'local') {
-    treeBusy.value = true;
-    try {
-      await deleteLocalLecture(node.item.id);
-      localLectures.value = localLectures.value.filter((item) => item.id !== node.item.id);
-      if (lecture.value?.key === node.id) {
-        lecture.value = null;
-        revision.value = null;
-        chapters.value = [];
-        baseline.value = '';
-      }
-      removeTarget.value = null;
-    } catch (err) {
-      notify(err.message || '删除本地课程失败', 'error');
-    } finally {
-      treeBusy.value = false;
-    }
-    return;
-  }
-  if (!canEdit.value || saving.value || lecture.value?.key !== node.courseKey) {
-    removeTarget.value = null;
-    return;
-  }
-  if (node.versionId != null && node.versionId !== revision.value?.id) {
-    removeTarget.value = null;
-    return;
-  }
-  const chapter = chapters.value.find(
-    (item) =>
-      item.occurrence_id === node.occurrenceId ||
-      item.sections.some((section) => section.occurrence_id === node.occurrenceId)
-  );
-  if (chapter && node.type === 'chapter') {
-    removeChapter(chapter);
-  } else if (chapter && node.type === 'section') {
-    const section = chapter.sections.find((item) => item.occurrence_id === node.occurrenceId);
-    if (section) {
-      removeSection(chapter, section);
-    }
-  }
-  removeTarget.value = null;
-}
-
-async function revalidatePermission(epoch) {
-  const context = lecture.value;
-  if (!context?.hasPrivateAccess || !ownsContext.value || !canBrowseOnline.value) {
-    return;
-  }
-  try {
-    const [items, collaborators] = await Promise.all([
-      bookApi.mine(),
-      bookApi.collaborators(context.id)
-    ]);
-    if (epoch !== identityEpoch || lecture.value !== context || !ownsContext.value) {
-      return;
-    }
-    const item = items.find((entry) => entry.id === context.id);
-    if (!item) {
-      throw new Error('图书访问权限已变化');
-    }
-    context.publicationStatus = item.publication_status;
-    context.canEdit =
-      currentUser.value?.role === 'super_admin' ||
-      item.owner_id === currentUser.value?.id ||
-      collaborators.some(
-        (entry) => entry.user_id === currentUser.value?.id && entry.permission === 'edit'
-      );
-    context.permissionValid = true;
-  } catch {
-    if (epoch === identityEpoch && lecture.value === context) {
-      notify('无法确认图书编辑权限，请重新读取图书', 'error');
-    }
-  }
-}
-
-watch(
-  [authStatus, () => currentUser.value?.id, () => currentUser.value?.role],
-  () => {
-    identityEpoch++;
-    loadSequence++;
-    listSequence++;
-    draftRefreshSequence++;
-    loading.value = false;
-    loadingKey.value = '';
-    lectures.value = [];
-    managedLectures.value = [];
-    managedLoading.value = false;
-    managedError.value = '';
-    summarySequence++;
-    summaryId.value = null;
-    summaryItem.value = null;
-    closeSubmit();
-    closeLectureImport();
-    removeTarget.value = null;
-    deleteLectureTarget.value = null;
-    if (!archiveBusy.value) {
-      archiveTarget.value = null;
-    }
-    if (createSource.value === 'online') {
-      createOpen.value = false;
-    }
-    downloadOpen.value = false;
-    if (lecture.value && !lecture.value.isLocal) {
-      lecture.value.permissionValid = false;
-    }
-    treeEpoch++;
-    treeLoadingKeys.value = new Set();
-    lectureTrees.value = new Map();
-    lectureVersions.value = new Map();
-    versionNameErrors.value = new Set();
-    versionRequests.clear();
-    loadLectures();
-    revalidatePermission(identityEpoch);
-  },
-  {
-    immediate: true,
-    flush: 'sync'
-  }
-);
-onMounted(() => {
-  initAuth();
-  document.addEventListener('visibilitychange', refreshDraftOnVisible);
-});
-onUnmounted(() => {
-  summarySequence++;
-  importSequence++;
-  loadSequence++;
-  listSequence++;
-  treeEpoch++;
-  closeSubmit();
-  draftRefreshSequence++;
-  document.removeEventListener('visibilitychange', refreshDraftOnVisible);
-});
+  createOpen,
+  downloadOpen,
+  importOpen,
+  archiveBusy,
+  selectTreeNode,
+  expandTreeNode,
+  refreshTree,
+  addTreeNode,
+  openLectureImport,
+  openArchive,
+  moveTreeNode,
+  askRemoveTreeNode,
+  summaryId,
+  canManageAll,
+  summaryItem,
+  summaryLoading,
+  summaryError,
+  openManagedEditor,
+  retryManageSummary,
+  publicationStatus,
+  revisionLabel,
+  revisionStatus,
+  revision,
+  lecture,
+  ownsContext,
+  selected,
+  dirty,
+  canEdit,
+  readOnlyMessage,
+  save,
+  discard,
+  isArchived,
+  exportLecture,
+  currentUser,
+  restoreLecture,
+  openDeleteLecture,
+  onlineConflict,
+  reloadConflictedLecture,
+  openDownload,
+  canEditOnline,
+  pendingSnapshotId,
+  openSubmit,
+  cover,
+  coverLoading,
+  changeCover,
+  removeCover,
+  coverError,
+  loadCover,
+  bookKind,
+  kindLabel,
+  selectedCategory,
+  categories,
+  animationBaseBusy,
+  animationBase,
+  importAnimationBase,
+  animationBaseError,
+  setAnimationBase,
+  selectedChapter,
+  sectionImportReading,
+  editorBusy,
+  selectSectionFiles,
+  readSectionFiles,
+  sectionImportOpen,
+  closeSectionImport,
+  confirmSectionImport,
+  sectionImportItems,
+  selectedSection,
+  animationLoading,
+  animationPackage,
+  chooseAnimation,
+  animationError,
+  importSource,
+  closeLectureImport,
+  importName,
+  importReading,
+  importUncertain,
+  readLectureImport,
+  importFile,
+  importSlug,
+  importError,
+  submitLectureImport,
+  deleteLectureTarget,
+  deleteStep,
+  closeDeleteConfirm,
+  confirmDeleteLecture,
+  archiveTarget,
+  archiveStep,
+  closeArchiveConfirm,
+  advanceArchiveConfirm,
+  archiveImpact,
+  submitOpen,
+  closeSubmit,
+  submitTarget,
+  submitCountdown,
+  submitDraft,
+  downloadLecture,
+  downloadSlug,
+  leaveOpen,
+  finishLeave,
+  createSource,
+  createLecture,
+  createForm,
+  removeTarget,
+  treeBusy,
+  confirmRemoveTreeNode
+} = useBookWorkbench();
 </script>
 
 <template>
   <div class="workbench-workspace">
-    <BookWorkbenchTree
-      :inert="loading || saving || createOpen || downloadOpen || importOpen || archiveBusy"
-      ref="treeRef"
+    <BookWorkbenchTopbar
+      ref="topbarRef"
       :nodes="treeNodes"
+      :directory="contentLoading ? null : currentDirectory"
+      :group-id="bookGroup"
+      :book-title="bookTitle"
+      :contents-title="contentsTitle"
       :show-online="canBrowseOnline"
       :selected-key="selectedKey"
       :list-loading="treeLoading"
       :list-errors="treeErrors"
+      :busy="contentLoading || saving || createOpen || downloadOpen || importOpen || archiveBusy"
+      @select-group="selectBookGroup"
       @select="selectTreeNode"
       @expand="expandTreeNode"
       @refresh="refreshTree"
@@ -2582,26 +168,83 @@ onUnmounted(() => {
       @archive="openArchive"
       @move="moveTreeNode"
       @remove="askRemoveTreeNode"
-    />
+    >
+      <div
+        ref="topbarActions"
+        class="workbench-topbar-actions"
+        :inert="archiveBusy || contentLoading"
+      >
+        <span
+          v-if="dirty"
+          class="workbench-dirty-dot"
+          role="img"
+          :aria-label="t('有未保存的改动')"
+          :title="t('有未保存的改动')"
+        ></span>
+      </div>
+    </BookWorkbenchTopbar>
     <main
       class="workbench-main"
       :inert="archiveBusy"
+      :aria-busy="contentLoading"
     >
-      <BookManageSummary
+      <WorkbenchPanel
         v-if="summaryId != null && canManageAll"
-        :item="summaryItem"
-        :loading="summaryLoading"
-        :error="summaryError"
-        @retry="
-          openManageSummary(
-            {
-              id: summaryId
-            },
-            true
-          )
-        "
-        @open="openManagedEditor"
-      />
+        :inert="contentLoading"
+        hide-heading
+        kind="BOOK"
+        :title="summaryItem?.latest_revision?.title || t('图书信息')"
+        :editable="false"
+      >
+        <template #actions>
+          <MButton
+            v-if="!summaryLoading && !summaryError && summaryItem?.latest_revision"
+            size="sm"
+            @click="openManagedEditor"
+            >{{ t('打开图书') }}</MButton
+          >
+        </template>
+        <p
+          v-if="summaryLoading"
+          class="summary-note"
+        >
+          {{ t('正在加载图书信息…') }}
+        </p>
+        <p
+          v-else-if="summaryError"
+          class="summary-error"
+          role="alert"
+        >
+          {{ summaryError }}
+          <MButton
+            size="sm"
+            variant="ghost"
+            @click="retryManageSummary"
+            >重试</MButton
+          >
+        </p>
+        <div
+          v-else-if="summaryItem"
+          class="summary-fields"
+        >
+          <div>
+            <span>{{ t('所有者') }}</span
+            ><strong>{{ summaryItem.owner_username || t('未提供') }}</strong>
+          </div>
+          <div>
+            <span>{{ t('图书状态') }}</span
+            ><strong>{{ publicationStatus(summaryItem.publication_status) }}</strong>
+          </div>
+          <div>
+            <span>{{ t('最新版本') }}</span
+            ><strong>{{ revisionLabel(summaryItem.latest_revision) }}</strong>
+          </div>
+          <div v-if="summaryItem.latest_revision">
+            <span>{{ t('版本审核状态') }}</span
+            ><strong>{{ revisionStatus(summaryItem.latest_revision.status) }}</strong>
+          </div>
+        </div>
+      </WorkbenchPanel>
       <div
         v-else-if="revision && lecture && !ownsContext"
         class="workbench-empty"
@@ -2609,18 +252,21 @@ onUnmounted(() => {
         <h2>{{ t('当前账号无法访问此编辑内容') }}</h2>
         <p>{{ t('请使用原账号重新登录，或离开后选择其他图书。') }}</p>
       </div>
-      <CoursePanel
+      <WorkbenchPanel
         v-else-if="revision && lecture && selected.type === 'lecture'"
-        v-model:revision="revision"
-        v-model:lecture="lecture"
-        :categories="categories"
+        :inert="contentLoading"
+        hide-heading
         :dirty="dirty"
         :saving="saving || loading || createOpen"
         :editable="canEdit"
         :read-only-message="readOnlyMessage"
         @save="save"
         @reset="discard"
-        @cover-change="updateOnlineCover"
+        :title="revision.title || lecture.slug"
+        :submitted-at="revision.submitted_at || ''"
+        :review-status="revision.status || ''"
+        :reviewed-at="revision.reviewed_at || ''"
+        :can-save="dirty"
       >
         <template #actions>
           <MButton
@@ -2686,10 +332,217 @@ onUnmounted(() => {
             >{{ t(pendingSnapshotId ? '审核中' : '提交审核') }}</MButton
           >
         </template>
-      </CoursePanel>
-      <ChapterPanel
+        <div
+          class="course-panel-content"
+          :inert="!canEdit"
+        >
+          <div class="course-layout">
+            <div class="cover-field">
+              <span class="cover-label">{{ t('图书封面') }}</span>
+              <div class="cover-editor">
+                <div
+                  class="cover-preview"
+                  aria-hidden="true"
+                  inert
+                >
+                  <MLectureCover
+                    :title="revision.title || t('图书封面')"
+                    :image="cover"
+                    :show-caption="false"
+                  />
+                </div>
+                <div class="cover-controls">
+                  <input
+                    ref="coverInput"
+                    class="cover-input"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    :disabled="!canEdit || saving || coverLoading"
+                    @change="changeCover"
+                  />
+                  <MButton
+                    size="sm"
+                    :disabled="!canEdit || saving || coverLoading"
+                    @click="coverInput?.click()"
+                    >{{ t(cover ? '更换封面' : '选择封面') }}</MButton
+                  >
+                  <MButton
+                    v-if="cover"
+                    size="sm"
+                    variant="ghost"
+                    :disabled="!canEdit || saving || coverLoading"
+                    @click="removeCover"
+                    >{{ t('删除封面') }}</MButton
+                  >
+                  <span class="cover-hint">{{
+                    lecture.isLocal
+                      ? t('支持 JPG、PNG、WebP，最大 5 MB，选择后请保存图书')
+                      : t('支持 JPG、PNG、WebP，最大 512 KB，修改后立即保存')
+                  }}</span>
+                  <span
+                    v-if="coverError"
+                    class="cover-error"
+                    role="alert"
+                    >{{ coverError }}
+                    <button
+                      type="button"
+                      @click="loadCover"
+                    >
+                      重试
+                    </button></span
+                  >
+                </div>
+              </div>
+            </div>
+            <div class="course-details wb-form-grid">
+              <div class="wb-span-2">
+                <MInput
+                  v-model="revision.title"
+                  :label="t('图书名称')"
+                  required
+                />
+              </div>
+              <div class="wb-span-2">
+                <MInput
+                  v-model="revision.subtitle"
+                  :label="t('副标题')"
+                />
+              </div>
+              <div class="wb-span-2">
+                <MSelect
+                  :model-value="bookKind"
+                  :label="t('图书类型')"
+                  :hint="t('图书类型创建后不可修改')"
+                  disabled
+                  :options="[
+                    {
+                      value: 'lecture',
+                      label: t('讲义')
+                    },
+                    {
+                      value: 'workbook',
+                      label: t('题目册')
+                    }
+                  ]"
+                />
+              </div>
+              <MInput
+                v-if="lecture.isLocal"
+                v-model="lecture.slug"
+                :label="
+                  t('{kind}标识', {
+                    kind: kindLabel
+                  })
+                "
+                :hint="t('修改后图书地址会改变')"
+                required
+              />
+              <MInput
+                v-else
+                :model-value="lecture.slug"
+                :label="
+                  t('{kind}标识', {
+                    kind: kindLabel
+                  })
+                "
+                disabled
+              />
+              <MSelect
+                v-model="selectedCategory"
+                :label="
+                  t('{kind}分类', {
+                    kind: kindLabel
+                  })
+                "
+                :options="[
+                  {
+                    value: '',
+                    label: t('未分类')
+                  },
+                  ...categories.map((item) => ({
+                    value: String(item.id),
+                    label: item.name
+                  }))
+                ]"
+              />
+              <div class="wb-span-2">
+                <MTextarea
+                  v-model="revision.descr"
+                  :label="t('简介')"
+                  :rows="3"
+                />
+              </div>
+              <div class="wb-span-2">
+                <MTextarea
+                  v-model="revision.change_note"
+                  :label="t('修改说明')"
+                  :rows="2"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+        <div
+          class="wb-block animation-base"
+          :inert="!canEdit"
+        >
+          <div class="wb-block-head">
+            <span class="wb-block-title">{{ t('图书动画基础资源') }}</span>
+          </div>
+          <p class="animation-base-hint">
+            {{ t('在这里配置所有小节共用的脚本、字体和图片；播放器和数学公式依赖由平台提供。') }}
+          </p>
+          <MFilePicker
+            :title="t(animationBaseBusy ? '正在读取动画基础包…' : '动画基础包')"
+            :detail="t('共用脚本、字体与图片，最大 22 MB')"
+            :action="t(animationBase.files ? '替换文件夹' : '选择文件夹')"
+            directory
+            :disabled="!canEdit || animationBaseBusy"
+            @change="importAnimationBase"
+          />
+          <p
+            v-if="animationBaseError"
+            class="animation-base-error"
+          >
+            {{ animationBaseError }}
+          </p>
+          <details
+            v-if="animationBase.files"
+            class="animation-base-files"
+          >
+            <summary>
+              {{
+                t('已导入 {count} 个基础文件', {
+                  count: Object.keys(animationBase.files).length
+                })
+              }}
+            </summary>
+            <ul>
+              <li
+                v-for="path in Object.keys(animationBase.files).sort()"
+                :key="path"
+              >
+                {{ path }}
+              </li>
+            </ul>
+          </details>
+          <MButton
+            v-if="animationBase.files"
+            size="sm"
+            variant="ghost"
+            @click="
+              setAnimationBase({
+                files: null
+              })
+            "
+            >{{ t('移除动画基础资源') }}</MButton
+          >
+        </div>
+      </WorkbenchPanel>
+      <WorkbenchPanel
         v-else-if="revision && lecture && selected.type === 'chapter' && selectedChapter"
-        v-model:chapter="selectedChapter"
+        :inert="contentLoading"
+        hide-heading
         :dirty="dirty"
         :saving="saving || loading || createOpen"
         :editable="canEdit"
@@ -2699,7 +552,9 @@ onUnmounted(() => {
         :reviewed-at="revision.reviewed_at || ''"
         @save="save"
         @reset="discard"
-        @imported="showImportedSections"
+        kind="CHAPTER"
+        :title="selectedChapter.title || selectedChapter.slug || t('未命名章节')"
+        :can-save="dirty"
       >
         <template #actions>
           <MButton
@@ -2737,12 +592,101 @@ onUnmounted(() => {
             >{{ t(pendingSnapshotId ? '审核中' : '提交审核') }}</MButton
           >
         </template>
-      </ChapterPanel>
-      <SectionPanel
+        <div
+          class="wb-block"
+          :inert="!canEdit"
+        >
+          <div class="wb-form-grid">
+            <MInput
+              v-model="selectedChapter.title"
+              :label="t('章节名称')"
+              required
+            />
+            <MInput
+              v-model="selectedChapter.slug"
+              :label="t('章节标识')"
+              :hint="t('课程内唯一')"
+              required
+            />
+            <MInput
+              v-model="selectedChapter.tag"
+              :label="t('标签')"
+            />
+            <div class="wb-span-2">
+              <MTextarea
+                v-model="selectedChapter.summary"
+                :label="t('摘要')"
+                :rows="2"
+              />
+            </div>
+          </div>
+        </div>
+        <div
+          v-if="canEdit"
+          class="wb-block section-import"
+        >
+          <div class="wb-block-head">
+            <span class="wb-block-title">{{ t('批量导入小节') }}</span>
+          </div>
+          <MFilePicker
+            :title="t('Typst 文件')"
+            :detail="
+              t(
+                sectionImportReading
+                  ? '正在读取文件…'
+                  : '可选择一个或多个 .typ 文件，导入后请保存图书'
+              )
+            "
+            accept=".typ"
+            multiple
+            :disabled="editorBusy || sectionImportReading"
+            @choose="selectSectionFiles"
+            @change="readSectionFiles"
+          />
+        </div>
+        <MModal
+          :open="sectionImportOpen"
+          :title="t('批量导入小节')"
+          :desc="t('请确认每个文件的小节标题和小节标识，导入后保存图书生效。')"
+          width="720px"
+          :confirm-text="t('添加小节')"
+          :busy="editorBusy || !canEdit"
+          @close="closeSectionImport"
+          @confirm="confirmSectionImport"
+        >
+          <div class="import-list">
+            <div
+              v-for="item in sectionImportItems"
+              :key="item.key"
+              class="import-item"
+            >
+              <div
+                class="import-filename"
+                :title="item.filename"
+              >
+                {{ item.filename }}
+              </div>
+              <div class="import-fields">
+                <MInput
+                  v-model="item.title"
+                  :label="t('小节标题')"
+                  required
+                />
+                <MInput
+                  v-model="item.slug"
+                  :label="t('小节标识')"
+                  :hint="t('章节内唯一')"
+                  required
+                />
+              </div>
+            </div>
+          </div>
+        </MModal>
+      </WorkbenchPanel>
+      <WorkbenchPanel
         v-else-if="revision && lecture && selected.type === 'section' && selectedSection"
-        ref="sectionPanel"
-        v-model:section="selectedSection"
-        :animation-base="revision.metadata?.animation_base || null"
+        :inert="contentLoading"
+        hide-heading
         :dirty="dirty"
         :saving="saving || loading || createOpen"
         :editable="canEdit"
@@ -2752,6 +696,9 @@ onUnmounted(() => {
         :reviewed-at="revision.reviewed_at || ''"
         @save="save"
         @reset="discard"
+        kind="SECTION"
+        :title="selectedSection.title || selectedSection.slug || t('未命名小节')"
+        :can-save="dirty"
       >
         <template #actions>
           <MButton
@@ -2789,15 +736,114 @@ onUnmounted(() => {
             >{{ t(pendingSnapshotId ? '审核中' : '提交审核') }}</MButton
           >
         </template>
-      </SectionPanel>
+        <div
+          class="wb-block"
+          :inert="!canEdit"
+        >
+          <div class="wb-form-grid">
+            <MInput
+              v-model="selectedSection.title"
+              :label="t('小节标题')"
+              required
+            />
+            <MInput
+              v-model="selectedSection.slug"
+              :label="t('小节标识')"
+              :hint="t('章节内唯一')"
+              required
+            />
+            <MInput
+              v-model="selectedSection.tag"
+              :label="t('标签')"
+            />
+            <div class="wb-span-2">
+              <MTextarea
+                v-model="selectedSection.summary"
+                :label="t('摘要')"
+                :rows="2"
+              />
+            </div>
+          </div>
+        </div>
+        <div
+          class="wb-block"
+          :inert="!canEdit"
+        >
+          <div class="wb-block-head">
+            <span class="wb-block-title">{{ t('分步动画') }}</span>
+          </div>
+          <MFilePicker
+            :title="t(animationLoading ? '正在检查动画文件…' : '小节动画资源')"
+            :detail="t('包含 animation.json 和场景资源，最大 22 MB')"
+            :action="t(animationPackage ? '替换文件夹' : '选择文件夹')"
+            directory
+            :disabled="animationLoading || !canEdit"
+            @change="chooseAnimation"
+          />
+          <p
+            v-if="animationError"
+            class="animation-error"
+          >
+            {{ animationError }}
+          </p>
+          <template v-if="animationPackage">
+            <details class="animation-files">
+              <summary>
+                {{
+                  t('已导入 {count} 个文件', {
+                    count: Object.keys(animationPackage.files).length
+                  })
+                }}
+              </summary>
+              <ul>
+                <li
+                  v-for="path in Object.keys(animationPackage.files).sort()"
+                  :key="path"
+                >
+                  {{ path }}
+                </li>
+              </ul>
+            </details>
+            <button
+              class="animation-remove"
+              type="button"
+              @click="selectedSection.animation_source = ''"
+            >
+              {{ t('移除动画') }}
+            </button>
+          </template>
+          <p
+            v-else-if="selectedSection.animation_source"
+            class="animation-error"
+          >
+            {{ t('当前动画不是资源包，请选择动画文件夹替换。') }}
+          </p>
+        </div>
+        <div class="wb-block">
+          <div class="wb-block-head">
+            <span class="wb-block-title">{{ t('小节内容') }}</span>
+          </div>
+          <TypstEditorPreview
+            ref="sectionPanel"
+            :key="selectedSection.occurrence_id"
+            v-model="selectedSection.source"
+            :editable="canEdit"
+            knowledge-references
+            @save="save"
+          />
+        </div>
+      </WorkbenchPanel>
       <div
         v-else
         class="workbench-empty"
       >
-        <span class="empty-label font-mono">BOOK WORKBENCH</span>
         <h2>{{ t('选择一份图书') }}</h2>
-        <p>{{ t('从左侧选择本地图书或我创作的图书，选择课程、章节或小节。') }}</p>
+        <p>{{ t('点击顶部的「图书」选择要编辑的图书。') }}</p>
       </div>
+      <MLoadingMask
+        :visible="contentLoading"
+        role="status"
+      />
     </main>
     <MModal
       :open="importOpen"
@@ -2854,21 +900,83 @@ onUnmounted(() => {
         </div>
       </div>
     </MModal>
-    <DeleteBookConfirm
+    <MModal
       :open="Boolean(deleteLectureTarget)"
-      :title="deleteLectureTarget?.title || ''"
-      :busy="archiveBusy"
-      @close="deleteLectureTarget = null"
-      @confirm="confirmDeleteLecture"
-    />
-    <ArchiveBookConfirm
+      :title="`永久删除图书 · 第 ${deleteStep} / 3 步`"
+      hide-footer
+      @close="!archiveBusy && closeDeleteConfirm()"
+    >
+      <p
+        v-if="deleteStep === 1"
+        class="delete-copy"
+      >
+        确定要永久删除这份已归档图书吗？
+      </p>
+      <template v-else-if="deleteStep === 2">
+        <p class="delete-copy">
+          请核对图书名称：<strong>{{ deleteLectureTarget?.title }}</strong>
+        </p>
+        <p class="delete-copy">
+          将永久删除图书、草稿、所有审核快照、章节、小节、审核记录和协作者关系。
+        </p>
+      </template>
+      <template v-else>
+        <p class="delete-copy">此操作不可撤销，删除后无法恢复。</p>
+      </template>
+      <div class="delete-actions">
+        <MButton
+          variant="ghost"
+          size="sm"
+          mono
+          :disabled="archiveBusy"
+          @click="closeDeleteConfirm()"
+          >{{ t('取消') }}</MButton
+        >
+        <MButton
+          v-if="deleteStep < 3"
+          variant="primary"
+          size="sm"
+          mono
+          @click="deleteStep++"
+          >{{ t('下一步') }}</MButton
+        >
+        <MButton
+          v-else
+          variant="danger"
+          size="sm"
+          mono
+          :disabled="archiveBusy"
+          @click="confirmDeleteLecture()"
+          >{{ archiveBusy ? '删除中...' : '永久删除' }}</MButton
+        >
+      </div>
+    </MModal>
+    <MModal
       :open="Boolean(archiveTarget)"
-      :title="archiveTarget?.title || ''"
+      :title="`归档图书 · 第 ${archiveStep} / 3 步`"
       :busy="archiveBusy"
-      impact="归档后图书只供查看，各版本及内容会保留，推荐状态会清除。归档期间不能提交、审核或上架；恢复后也不会自动公开。"
-      @close="archiveTarget = null"
-      @confirm="confirmArchive"
-    />
+      :confirm-text="archiveStep === 3 ? '确认归档' : '下一步'"
+      cancel-text="取消"
+      @close="closeArchiveConfirm"
+      @confirm="advanceArchiveConfirm"
+    >
+      <p
+        v-if="archiveStep === 1"
+        class="archive-copy"
+      >
+        确定要归档这份图书吗？
+      </p>
+      <p
+        v-else-if="archiveStep === 2"
+        class="archive-copy"
+      >
+        请核对图书名称：<strong>{{ archiveTarget?.title || '未命名图书' }}</strong>
+      </p>
+      <template v-else>
+        <p class="archive-copy">将归档整本图书，并移入已归档图书列表。</p>
+        <p class="archive-copy">{{ archiveImpact }}</p>
+      </template>
+    </MModal>
     <MModal
       :open="submitOpen"
       :title="t('确认提交审核')"
@@ -2973,14 +1081,37 @@ onUnmounted(() => {
 
 <style scoped>
 .workbench-workspace {
+  position: relative;
   display: flex;
+  flex-direction: column;
   height: 100%;
   min-height: 0;
   overflow: hidden;
 }
+.workbench-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  max-width: 65%;
+  margin-inline-start: auto;
+  padding-inline-start: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.workbench-dirty-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--tag-amber);
+}
 .workbench-main {
+  position: relative;
+  z-index: 0;
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -2993,12 +1124,6 @@ onUnmounted(() => {
   justify-content: center;
   padding: 32px 24px;
   text-align: center;
-}
-.empty-label {
-  margin-bottom: 16px;
-  color: var(--text-muted);
-  font-size: var(--font-size-smaller);
-  letter-spacing: 0.08em;
 }
 .workbench-empty h2 {
   margin: 0;
@@ -3037,6 +1162,195 @@ onUnmounted(() => {
   overflow-wrap: anywhere;
 }
 .lecture-import-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.animation-base-hint {
+  color: var(--text-muted);
+  font-size: var(--font-size-smaller);
+  line-height: 1.5;
+}
+.animation-base-error {
+  color: var(--tag-red);
+  font-size: var(--font-size-smaller);
+}
+.animation-base-files {
+  margin: 8px 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-smaller);
+}
+.animation-base-files ul {
+  max-height: 180px;
+  overflow: auto;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+}
+.course-panel-content {
+  container-type: inline-size;
+}
+.course-layout {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(24px, 4vw, 48px);
+}
+.course-details {
+  min-width: 0;
+  align-content: start;
+}
+.cover-field {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cover-label {
+  color: var(--text-secondary);
+  font-size: var(--font-size-smaller);
+}
+.cover-editor {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.cover-preview {
+  width: 100%;
+}
+.cover-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cover-input {
+  display: none;
+}
+.cover-hint {
+  flex-basis: 100%;
+  color: var(--text-muted);
+  font-size: var(--font-size-smaller);
+}
+.cover-error {
+  flex-basis: 100%;
+  color: var(--tag-red);
+  font-size: var(--font-size-smaller);
+}
+.cover-error button {
+  color: var(--accent-primary);
+}
+@container (max-width: 620px) {
+  .course-layout {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  .cover-editor {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+  .cover-preview {
+    width: min(150px, 40%);
+    flex: none;
+  }
+  .course-details {
+    grid-template-columns: 1fr;
+  }
+}
+
+.animation-error {
+  color: var(--tag-red);
+  font-size: var(--font-size-smaller);
+}
+.animation-files {
+  margin: 8px 0;
+  font-size: var(--font-size-smaller);
+  color: var(--text-secondary);
+}
+.animation-files ul {
+  max-height: 180px;
+  overflow: auto;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+}
+.animation-remove {
+  margin-top: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.import-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.import-item {
+  min-width: 0;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.import-item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.import-filename {
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-size: var(--font-size-smaller);
+}
+.import-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (max-width: 600px) {
+  .import-fields {
+    grid-template-columns: 1fr;
+  }
+}
+
+.summary-fields {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 18px;
+}
+.summary-fields > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.summary-fields span,
+.summary-note {
+  color: var(--text-secondary);
+  font-size: var(--font-size-smaller);
+}
+.summary-fields strong {
+  color: var(--text-primary);
+  font-weight: var(--font-weight-medium);
+}
+.summary-error {
+  color: var(--tag-red);
+}
+
+.archive-copy {
+  margin: 0;
+  color: var(--text-primary);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.delete-copy {
+  margin: 0;
+  color: var(--text-primary);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.delete-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;

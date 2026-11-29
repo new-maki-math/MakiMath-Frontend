@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, inject } from 'vue';
 
 import { locale, t } from '../../i18n.js';
 import MButton from '../form/MButton.vue';
@@ -16,6 +16,10 @@ const props = defineProps({
   meta: {
     type: String,
     default: ''
+  },
+  hideHeading: {
+    type: Boolean,
+    default: false
   },
   dirty: {
     type: Boolean,
@@ -56,6 +60,7 @@ const props = defineProps({
 });
 
 defineEmits(['save', 'reset']);
+const actionsTarget = inject('workbenchActionsTarget', null);
 
 function formatDate(value) {
   if (!value) {
@@ -79,8 +84,14 @@ const reviewedDate = computed(() => formatDate(props.reviewedAt));
 </script>
 
 <template>
-  <section class="workbench-panel">
-    <header class="panel-head">
+  <section
+    class="workbench-panel"
+    :aria-label="hideHeading ? title : undefined"
+  >
+    <header
+      v-show="!hideHeading || !actionsTarget"
+      class="panel-head"
+    >
       <div class="head-main">
         <div class="head-title-row">
           <span
@@ -103,29 +114,34 @@ const reviewedDate = computed(() => formatDate(props.reviewedAt));
         </p>
       </div>
 
-      <div class="head-actions">
-        <slot name="actions" />
-        <MButton
-          v-if="dirty && editable"
-          variant="ghost"
-          size="sm"
-          :mono="true"
-          :disabled="saving"
-          @click="$emit('reset')"
-        >
-          {{ t('放弃') }}
-        </MButton>
-        <MButton
-          v-if="editable"
-          variant="primary"
-          size="sm"
-          :mono="true"
-          :disabled="saving || !canSave"
-          @click="$emit('save')"
-        >
-          {{ saving ? t('保存中...') : t(saveLabel) }}
-        </MButton>
-      </div>
+      <Teleport
+        :to="actionsTarget || 'body'"
+        :disabled="!actionsTarget"
+      >
+        <div class="head-actions">
+          <slot name="actions" />
+          <MButton
+            v-if="dirty && editable"
+            variant="ghost"
+            size="sm"
+            :mono="true"
+            :disabled="saving"
+            @click="$emit('reset')"
+          >
+            {{ t('放弃') }}
+          </MButton>
+          <MButton
+            v-if="editable"
+            variant="primary"
+            size="sm"
+            :mono="true"
+            :disabled="saving || !canSave"
+            @click="$emit('save')"
+          >
+            {{ saving ? t('保存中...') : t(saveLabel) }}
+          </MButton>
+        </div>
+      </Teleport>
     </header>
 
     <div
