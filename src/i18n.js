@@ -825,12 +825,6 @@ const messages = {
   'PREV // 上一讲': ['PREV // 上一讲', 'PREV // 上一講', 'PREV // 前の講義', 'PREV // Previous'],
   '下一讲 // NEXT': ['下一讲 // NEXT', '下一講 // NEXT', '次の講義 // NEXT', 'Next // NEXT'],
   课程章节目录导航: ['课程章节目录导航', '課程章節目錄導覽', 'コースの目次', 'Course contents'],
-  'CHAPTERS // 目录': [
-    'CHAPTERS // 目录',
-    'CHAPTERS // 目錄',
-    'CHAPTERS // 目次',
-    'CHAPTERS // Contents'
-  ],
   收起章节目录: ['收起章节目录', '收合章節目錄', '目次を閉じる', 'Collapse contents'],
   本节大纲: ['本节大纲', '本節大綱', 'この節の概要', 'Section outline'],
   目录: ['目录', '目錄', '目次', 'Contents'],

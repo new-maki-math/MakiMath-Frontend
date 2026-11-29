@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, watch } from 'vue';
 
+import { t } from '../../i18n.js';
 import { NavArrowLeft, NavArrowRight } from '../icons/icons.js';
 import MBackdrop from './MBackdrop.vue';
 
@@ -151,19 +152,20 @@ onBeforeUnmount(() => {
             </div>
             <button
               v-if="showClose"
+              type="button"
               class="drawer-toggle-btn"
-              :title="placement === 'right' ? '收起面板' : '收起目录'"
+              :title="placement === 'right' ? '收起面板' : t('收起章节目录')"
               @click="handleClose"
             >
               <NavArrowRight
                 v-if="placement === 'right'"
-                width="14"
-                height="14"
+                width="18"
+                height="18"
               />
               <NavArrowLeft
                 v-else
-                width="14"
-                height="14"
+                width="18"
+                height="18"
               />
             </button>
           </slot>
@@ -255,42 +257,55 @@ onBeforeUnmount(() => {
 
 /* 抽屉头部 */
 .drawer-header {
-  height: 44px;
-  padding: 0 14px 0 16px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  flex: 0 0 48px;
+  gap: 8px;
+  padding: 4px 8px 0 10px;
   border-bottom: 1px solid var(--border-subtle);
-  flex-shrink: 0;
-  background-color: var(--bg-sidebar);
 }
 
 .drawer-title {
-  font-size: var(--font-size-smallest);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-size-smaller);
   font-weight: var(--font-weight-semibold, 600);
-  letter-spacing: 0.8px;
+  letter-spacing: 1px;
   color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .drawer-toggle-btn {
-  display: flex;
+  display: inline-flex;
+  flex: 0 0 28px;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   border-radius: var(--radius);
   background: transparent;
-  border: 1px solid transparent;
-  color: var(--text-muted);
+  border: 0;
+  color: var(--text-secondary);
   cursor: pointer;
   transition:
     background-color 120ms ease,
     color 120ms ease;
 }
 
+.placement-left .drawer-toggle-btn {
+  order: -1;
+}
+
 .drawer-toggle-btn:hover {
   background-color: var(--bg-hover);
   color: var(--text-primary);
+}
+
+.drawer-toggle-btn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
 }
 
 /* 抽屉正文滚动区 */

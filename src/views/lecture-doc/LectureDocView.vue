@@ -164,10 +164,11 @@ onUnmounted(() => {
 <template>
   <div class="lecture-doc-view">
     <MDrawer
+      class="chapter-drawer"
       :open="drawerOpen"
       placement="left"
-      :title="t('CHAPTERS // 目录')"
-      width="300px"
+      :title="t('目录')"
+      width="min(70vw, 240px)"
       @close="drawerOpen = false"
     >
       <ChapterNav
@@ -280,6 +281,9 @@ onUnmounted(() => {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+.chapter-drawer :deep(.m-drawer-panel) {
+  box-shadow: none;
 }
 .chapter-toggle-overlay {
   position: sticky;
