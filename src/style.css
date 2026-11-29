@@ -37,6 +37,10 @@ html:has(.uses-mobile-document-scroll) {
   scroll-padding-block-start: var(--layout-mobile-topbar-height);
 }
 
+html:has(.mobile-viewport.is-reading) {
+  overscroll-behavior: none;
+}
+
 html:has(.uses-mobile-document-scroll),
 html:has(.uses-mobile-document-scroll) body {
   height: auto;

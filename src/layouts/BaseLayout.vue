@@ -36,7 +36,11 @@ const {
 const bannerTransitionMs = 260;
 const hasLayoutBanner = computed(() => isSeasonalTheme.value && !isMobile.value);
 const usesMobileDocumentScroll = computed(
-  () => isMobile.value && !['ai-lab', 'knowledge-library', 'platform'].includes(route.name)
+  () =>
+    isMobile.value &&
+    !['ai-lab', 'knowledge-library', 'platform', 'lecture-doc', 'local-lecture-doc'].includes(
+      route.name
+    )
 );
 const isBannerCollapsed = ref(true);
 let bannerCollapseEndsAt = 0;

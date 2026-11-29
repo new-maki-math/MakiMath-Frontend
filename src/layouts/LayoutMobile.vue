@@ -637,6 +637,11 @@ watch(
   overflow: hidden;
 }
 
+.mobile-viewport.is-reading,
+.mobile-viewport.is-reading .mobile-content-container {
+  overflow: clip;
+}
+
 .mobile-content-container {
   flex: 1;
   width: 100%;
@@ -648,8 +653,6 @@ watch(
 
 .uses-document-scroll .mobile-viewport,
 .uses-document-scroll .mobile-viewport .mobile-content-container,
-.uses-document-scroll :deep(.lecture-doc-view),
-.uses-document-scroll :deep(.reading-viewport),
 .uses-document-scroll :deep(.my-lecture) {
   overflow: visible;
 }

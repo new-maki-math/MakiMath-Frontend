@@ -163,16 +163,6 @@ onUnmounted(() => {
 
 <template>
   <div class="lecture-doc-view">
-    <button
-      class="drawer-open-btn"
-      type="button"
-      @click="drawerOpen = true"
-    >
-      <List
-        width="14"
-        height="14"
-      /><span>{{ t('目录') }}</span>
-    </button>
     <MDrawer
       :open="drawerOpen"
       placement="left"
@@ -193,6 +183,19 @@ onUnmounted(() => {
         'has-outline': outlineItems.length > 0
       }"
     >
+      <div class="chapter-toggle-overlay">
+        <button
+          class="drawer-open-btn"
+          type="button"
+          :aria-expanded="drawerOpen"
+          @click="drawerOpen = true"
+        >
+          <List
+            width="14"
+            height="14"
+          /><span>{{ t('目录') }}</span>
+        </button>
+      </div>
       <div
         v-if="outlineItems.length"
         class="outline-overlay"
@@ -278,18 +281,24 @@ onUnmounted(() => {
   min-height: 0;
   overflow: hidden;
 }
+.chapter-toggle-overlay {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  width: max-content;
+  height: 0;
+  margin-inline-start: calc(16px - var(--reading-left-gutter));
+}
 .drawer-open-btn {
-  position: absolute;
-  top: 16px;
-  left: 16px;
-  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  margin-top: 16px;
   padding: 8px 10px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius);
   background: var(--bg-surface);
+  box-shadow: 0 2px 8px var(--shadow-color-soft);
   color: var(--text-secondary);
   cursor: pointer;
 }
@@ -301,9 +310,11 @@ onUnmounted(() => {
   outline: 2px solid var(--accent-primary);
 }
 .reading-viewport {
+  --reading-left-gutter: 0px;
   flex: 1;
   min-width: 0;
-  overflow-y: auto;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
 }
 .outline-overlay {
   position: sticky;
@@ -316,8 +327,9 @@ onUnmounted(() => {
 }
 @media (min-width: 1201px) {
   .reading-viewport.has-outline {
+    --reading-left-gutter: 100px;
     box-sizing: border-box;
-    padding-left: 100px;
+    padding-inline-start: var(--reading-left-gutter);
     padding-right: 218px;
   }
 }
