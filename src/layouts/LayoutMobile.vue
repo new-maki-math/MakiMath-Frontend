@@ -213,6 +213,7 @@ watch(
                 <span class="item-text">{{ item.label }}</span>
                 <MTag
                   v-if="item.desktopOnly"
+                  class="item-tag"
                   variant="muted"
                   size="sm"
                   >{{ t('电脑端') }}</MTag
@@ -493,6 +494,10 @@ watch(
   font-weight: var(--font-weight-semibold);
 }
 
+.drawer-nav-item:has(.item-tag) {
+  gap: 8px;
+}
+
 .item-icon {
   flex-shrink: 0;
   color: inherit;
@@ -500,6 +505,14 @@ watch(
 
 .item-text {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item-tag {
+  flex-shrink: 0;
   white-space: nowrap;
 }
 
