@@ -1,5 +1,6 @@
 <script setup>
 import MmBox from '../mm/MmBox.vue';
+import MmDiagram from '../mm/MmDiagram.vue';
 import MmKnowledgeReference from '../mm/MmKnowledgeReference.vue';
 import MmQuestion from '../mm/MmQuestion.vue';
 import MmQuestionBlank from '../mm/MmQuestionBlank.vue';
@@ -64,6 +65,18 @@ function optionLabel(index) {
       :node="child"
     />
   </div>
+  <MmDiagram
+    v-else-if="node.type === 'mm-diagram'"
+    :diagram="node"
+  >
+    <template #label="{ nodes }">
+      <TypstNode
+        v-for="child in nodes"
+        :key="`${child.start}:${child.end}:${child.type}`"
+        :node="child"
+      />
+    </template>
+  </MmDiagram>
   <span v-else-if="node.type === 'text'">{{ node.text }}</span>
   <br v-else-if="node.type === 'linebreak'" />
   <span

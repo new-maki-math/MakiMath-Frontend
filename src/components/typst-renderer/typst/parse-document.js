@@ -1,6 +1,7 @@
 import { kindName, parse, renderToString, SyntaxKind as K } from 'typlet';
 
 import { parseMmBox } from '../mm/parse-box.js';
+import { parseMmDiagram } from '../mm/parse-diagram.js';
 import { parseMmQuestion } from '../mm/parse-question.js';
 import { parseMmTag } from '../mm/parse-tag.js';
 import { normalizeMathHtml } from './normalize-math-html.js';
@@ -76,8 +77,8 @@ export function parseDocument(source) {
       ...location(source, start)
     });
   };
-  const unsupported = (entry, message) => {
-    report(message, entry.start, entry.end);
+  const unsupported = (entry, message, diagnosticRange = entry) => {
+    report(message, diagnosticRange.start, diagnosticRange.end);
     return {
       type: 'unsupported',
       text: source.slice(entry.start, entry.end),
@@ -395,6 +396,38 @@ export function parseDocument(source) {
           const argsOnly = parts.filter(
             (item) => ![K.LeftParen, K.RightParen, K.Comma].includes(item.node.kind)
           );
+          const diagram = parseMmDiagram(name, argsOnly, positioned);
+          if (diagram) {
+            if (diagram.error) {
+              output.push(unsupported(range, diagram.error, diagram.range));
+            } else {
+              const diagnosticsBeforeLabels = diagnostics.length;
+              const items = diagram.items.map(({ body, ...item }) =>
+                body
+                  ? {
+                      ...item,
+                      children: validateInline(
+                        convertChildren(body.node, body.start),
+                        '绘图标签仅支持行内内容'
+                      )
+                    }
+                  : item
+              );
+              if (diagnostics.length !== diagnosticsBeforeLabels) {
+                output.push(unsupported(range, '绘图标签包含不支持的内容'));
+              } else {
+                output.push({
+                  type: 'mm-diagram',
+                  width: diagram.width,
+                  height: diagram.height,
+                  alt: diagram.alt,
+                  items,
+                  ...range
+                });
+              }
+            }
+            continue;
+          }
           if (name === 'mm-knowledge') {
             const named =
               argsOnly.length === 1 && argsOnly[0].node.kind === K.Named
