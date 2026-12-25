@@ -3,6 +3,9 @@ Kayson 2026-12-25 15:51
 
 == 功能改进
 
+- 首页由「我的书架」改为 Today，可查看最近阅读、图书推荐和日程。已保存的图书仍可在「本地图书」中打开（#link("https://github.com/new-maki-math/MakiMath-Frontend/commit/eaee970c5fa0ffea271d544eb19a23a5e57af738", "eaee970")）。
+- 讲义和题目册会自动保存阅读进度。在 Today 或图书详情页点击「继续阅读」，即可回到上次读到的位置（#link("https://github.com/new-maki-math/MakiMath-Frontend/commit/eaee970c5fa0ffea271d544eb19a23a5e57af738", "eaee970")）。
+- 新增今日、近 7 天和累计阅读时长统计，支持在日历中按天查看。阅读记录保存在当前浏览器，可随用户数据一起导出和恢复（#link("https://github.com/new-maki-math/MakiMath-Frontend/commit/eaee970c5fa0ffea271d544eb19a23a5e57af738", "eaee970")）。
 - AI Lab 向所有访客开放。可以配置自己的 API Key，也可以将 Key 加密保存在当前浏览器，下次访问时用 6 位 PIN 解锁（#link("https://github.com/new-maki-math/MakiMath-Frontend/commit/565f8895fb06726c5545800e8bab737ee2a2c154", "565f889")）。
 - AI Lab 支持在收起对话列表后查看当前对话标题和新建对话。消息定位标记移到聊天区右侧，知识点和题目卡片的 AI 入口也更醒目（#link("https://github.com/new-maki-math/MakiMath-Frontend/commit/565f8895fb06726c5545800e8bab737ee2a2c154", "565f889")）。
 - 图书工作台增加图书、章节和小节的分层导航，知识库与题库工作台的侧栏支持收起（#link("https://github.com/new-maki-math/MakiMath-Frontend/commit/7a12d9a59c6e440e9c210908cc70fda1338b6887", "7a12d9a")、#link("https://github.com/new-maki-math/MakiMath-Frontend/commit/9b9f327d13e288eba6ce4ec35c0f5b37f92d0ef3", "9b9f327")）。
