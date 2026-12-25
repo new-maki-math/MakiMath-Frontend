@@ -1,3 +1,19 @@
+= v1.4.0-beta
+Kayson 2026-12-25 15:51
+
+== 功能改进
+
+- AI Lab 向所有访客开放。可以配置自己的 API Key，也可以将 Key 加密保存在当前浏览器，下次访问时用 6 位 PIN 解锁（#link("https://github.com/new-maki-math/MakiMath-Frontend/commit/565f8895fb06726c5545800e8bab737ee2a2c154", "565f889")）。
+- AI Lab 支持在收起对话列表后查看当前对话标题和新建对话。消息定位标记移到聊天区右侧，知识点和题目卡片的 AI 入口也更醒目（#link("https://github.com/new-maki-math/MakiMath-Frontend/commit/565f8895fb06726c5545800e8bab737ee2a2c154", "565f889")）。
+- 图书工作台增加图书、章节和小节的分层导航，知识库与题库工作台的侧栏支持收起（#link("https://github.com/new-maki-math/MakiMath-Frontend/commit/7a12d9a59c6e440e9c210908cc70fda1338b6887", "7a12d9a")、#link("https://github.com/new-maki-math/MakiMath-Frontend/commit/9b9f327d13e288eba6ce4ec35c0f5b37f92d0ef3", "9b9f327")）。
+- 讲义支持 `mm-diagram` 绘图块，可在网页中显示线段、箭头、虚线和数学标注。已有的静态投影图也能直接渲染（#link("https://github.com/new-maki-math/MakiMath-Frontend/commit/f4b0945e97d1520d89b8001edb26d99c24bd8972", "f4b0945")）。
+
+== 问题修复
+
+- 调整讲义阅读页的滚动区域和目录抽屉，章节与小节标题统一左对齐（#link("https://github.com/new-maki-math/MakiMath-Frontend/commit/b8765622797c85bd868309e84e8151f42aae156f", "b876562")、#link("https://github.com/new-maki-math/MakiMath-Frontend/commit/f3ac4efe0b40385a241d6ba7731e6f4989cee8f8", "f3ac4ef")、#link("https://github.com/new-maki-math/MakiMath-Frontend/commit/7664c3ae0978e73ab14006f0eefb45bd0d13adab", "7664c3a")）。
+- 修复手机端「仅桌面端」标签换行的问题（#link("https://github.com/new-maki-math/MakiMath-Frontend/commit/3fcfa38778cf9416bface92b0effabc9eb9c305e", "3fcfa38")）。
+- 分开显示资源中心 PDF 的文件名和预览窗口标题（#link("https://github.com/new-maki-math/MakiMath-Frontend/commit/856734142819c5192cdfdba6520f856a09efffdd", "8567341")）。
+
 = v1.3.3-beta
 Kayson 2026-11-28 10:14
 
