@@ -1,5 +1,6 @@
 import { AI_CONVERSATIONS_DATABASE } from './ai-conversations.js';
 import { AI_CREDENTIALS_DATABASE } from './ai-credentials.js';
+import { READING_DATABASE } from './reading-history.js';
 
 const FORMAT = 'maki-math-indexeddb-backup';
 const FORMAT_VERSION = 1;
@@ -7,6 +8,19 @@ const LOCK_NAME = 'maki-user-data';
 const RECOVERY_FILE = 'maki-math-recovery.json';
 const DISPOSABLE_DATABASES = new Set([FILE_CACHE_DATABASE, 'maki-lecture-covers']);
 const SCHEMAS = {
+  [READING_DATABASE]: {
+    version: 1,
+    stores: {
+      positions: {
+        keyPath: 'id',
+        indexes: []
+      },
+      days: {
+        keyPath: 'id',
+        indexes: []
+      }
+    }
+  },
   MakiMath_Schedule: {
     version: 1,
     stores: {
@@ -577,6 +591,45 @@ function validateBackup(data) {
       const sorted = records.map((record) => record.key).sort((a, b) => indexedDB.cmp(a, b));
       if (sorted.some((key, index) => index > 0 && indexedDB.cmp(key, sorted[index - 1]) === 0)) {
         throw new Error(`${database.name} 存在重复主键`);
+      }
+      if (database.name === READING_DATABASE) {
+        for (const { key, value } of records) {
+          if (!Array.isArray(key) || !key.every((part) => typeof part === 'string')) {
+            throw new Error('阅读记录标识无效');
+          }
+          if (store.name === 'days') {
+            if (
+              key.length !== 2 ||
+              !/^\d{4}-\d{2}-\d{2}$/.test(key[1]) ||
+              !Number.isFinite(value.milliseconds) ||
+              value.milliseconds < 0
+            ) {
+              throw new Error('阅读时长无效');
+            }
+          } else if (
+            key.length !== 6 ||
+            !['local', 'online'].includes(value.source) ||
+            !['lecture', 'workbook'].includes(value.kind) ||
+            !value.slug ||
+            !value.chapterSlug ||
+            !value.sectionSlug ||
+            typeof value.slug !== 'string' ||
+            key[1] !== value.source ||
+            key[2] !== value.bookId ||
+            key[3] !== value.revisionId ||
+            key[4] !== value.chapterSlug ||
+            key[5] !== value.sectionSlug ||
+            !Number.isFinite(value.updatedAt) ||
+            !Number.isFinite(new Date(value.updatedAt).getTime()) ||
+            (value.milliseconds != null &&
+              (!Number.isFinite(value.milliseconds) || value.milliseconds < 0)) ||
+            !Number.isFinite(value.progress) ||
+            value.progress < 0 ||
+            value.progress > 1
+          ) {
+            throw new Error('阅读位置无效');
+          }
+        }
       }
       if (database.name === 'MakiMath_LocalLectures') {
         const slugs = new Set();

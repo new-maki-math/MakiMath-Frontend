@@ -31,10 +31,6 @@ const isDocPage = computed(() => {
   return route.name === 'lecture-doc' || route.path.includes('/doc');
 });
 
-const isMyLecturePage = computed(() => {
-  return route.name === 'my-lecture' || route.path.includes('/my-lecture');
-});
-
 const resolvedBreadcrumbs = computed(() => {
   if (props.breadcrumbs && Array.isArray(props.breadcrumbs) && props.breadcrumbs.length > 0) {
     return props.breadcrumbs;
@@ -42,7 +38,7 @@ const resolvedBreadcrumbs = computed(() => {
   return [
     {
       label: 'APP',
-      to: '/my-lecture'
+      to: '/today'
     },
     {
       label: displayTitle.value
@@ -103,9 +99,9 @@ const handleRefresh = () => {
     </div>
 
     <div class="viewport-header-right">
-      <!-- 阅读页和书架隐藏刷新按钮 -->
+      <!-- 阅读页隐藏刷新按钮 -->
       <div
-        v-if="!isDocPage && !isMyLecturePage"
+        v-if="!isDocPage"
         class="viewport-actions"
       >
         <slot name="actions">

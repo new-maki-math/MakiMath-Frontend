@@ -14,6 +14,7 @@ import MTextarea from '../../components/form/MTextarea.vue';
 import { NavArrowRight } from '../../components/icons/icons.js';
 import MCollapse from '../../components/overlay/MCollapse.vue';
 import MModal from '../../components/overlay/MModal.vue';
+import { useLastReading } from '../../composables/useReadingProgress.js';
 import { t } from '../../i18n.js';
 import { authStatus, currentUser, isSuperAdmin } from '../../utils/auth.js';
 import { portableToLocalLecture } from '../../utils/lecture-portable.js';
@@ -33,6 +34,7 @@ const source = computed(() => (route.name === 'local-workbook-home' ? 'local' : 
 const revisionId = computed(() => route.query.revision_id || '');
 const book = ref(null);
 const chapters = ref([]);
+const lastReading = useLastReading(book, source, revisionId, chapters);
 const openChapters = ref(new Set());
 const loading = ref(true);
 const error = ref('');
@@ -140,7 +142,11 @@ function openSection(chapter, section) {
     })
   );
 }
-function readFirst() {
+function readWorkbook() {
+  if (lastReading.value) {
+    openSection(lastReading.value.chapter, lastReading.value.section);
+    return;
+  }
   const chapter = chapters.value.find((item) => item.sections.length);
   if (chapter) {
     openSection(chapter, chapter.sections[0]);
@@ -238,7 +244,7 @@ async function removeBook() {
     if (current === sequence) {
       deleteOpen.value = false;
       notify(t('本地题目册已删除'), 'success');
-      await router.push('/my-lecture');
+      await router.push('/today');
     }
   } catch (failure) {
     if (current === sequence) {
@@ -287,7 +293,7 @@ async function addBook() {
     await createLocalLecture(record);
     if (current === sequence) {
       addOpen.value = false;
-      notify(t('已添加到我的书架'), 'success');
+      notify(t('已保存到本地'), 'success');
     }
   } catch (failure) {
     if (current === sequence) {
@@ -415,8 +421,9 @@ async function submitReview() {
               <MButton
                 variant="primary"
                 :disabled="!sectionCount"
-                @click="readFirst"
-                >{{ t('阅读题目册') }}</MButton
+                :title="lastReading?.section.title"
+                @click="readWorkbook"
+                >{{ t(lastReading ? '继续阅读' : '阅读题目册') }}</MButton
               >
               <MButton
                 variant="secondary"
@@ -445,7 +452,7 @@ async function submitReview() {
                   addSlug = slug;
                   addOpen = true;
                 "
-                >{{ t('添加到我的书架') }}</MButton
+                >{{ t('保存到本地') }}</MButton
               >
               <div
                 v-if="
@@ -589,8 +596,13 @@ async function submitReview() {
                     class="paper"
                     @click="openSection(chapter, section)"
                   >
-                    <span>{{ section.title }}</span
-                    ><span>{{ t('查看题目 →') }}</span>
+                    <span>{{ section.title }}</span>
+                    <span
+                      v-if="lastReading?.section.id === section.id"
+                      class="last-read"
+                      >{{ t('上次读到') }} →</span
+                    >
+                    <span v-else>{{ t('查看题目 →') }}</span>
                   </button>
                 </div></MCollapse
               >
@@ -645,7 +657,7 @@ async function submitReview() {
     >
     <MModal
       :open="addOpen"
-      :title="t('添加到我的书架')"
+      :title="t('保存到本地')"
       :desc="t('保存当前公开版本为本地题目册。')"
       :confirm-text="t('添加')"
       :busy="busy"
@@ -875,6 +887,10 @@ h2 {
 }
 .paper span:last-child {
   color: var(--text-muted);
+  flex: none;
+}
+.paper span.last-read {
+  color: var(--tag-blue);
 }
 @media (max-width: 600px) {
   .view-container {

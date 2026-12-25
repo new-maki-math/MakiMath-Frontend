@@ -98,7 +98,7 @@ const toggleSidebar = () => {
       <div class="topbar-left">
         <div
           class="brand-badge"
-          @click="navigateTo('/my-lecture')"
+          @click="navigateTo('/today')"
         >
           <Terminal
             width="18"

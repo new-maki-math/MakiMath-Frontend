@@ -2,6 +2,7 @@
 import {
   AiLab,
   BookWorkbench,
+  Calendar,
   Folder,
   Knowledge,
   KnowledgeWorkbench,
@@ -9,8 +10,7 @@ import {
   Platform,
   QuestionBank,
   QuestionWorkbench,
-  Recommendation,
-  Shelf
+  Recommendation
 } from '../components/icons/icons.js';
 
 defineProps({
@@ -22,7 +22,7 @@ defineProps({
 
 const icons = {
   'ai-lab': AiLab,
-  'my-lecture': Shelf,
+  today: Calendar,
   knowledge: Knowledge,
   'question-bank': QuestionBank,
   'mistake-book': MistakeBook,
@@ -36,7 +36,7 @@ const icons = {
 
 const colors = {
   'ai-lab': 'var(--tag-purple)',
-  'my-lecture': 'var(--tag-blue)',
+  today: 'var(--tag-blue)',
   knowledge: 'var(--tag-purple)',
   'question-bank': 'var(--tag-green)',
   'mistake-book': 'var(--tag-red)',

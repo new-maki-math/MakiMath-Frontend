@@ -15,6 +15,7 @@ import MTextarea from '../../components/form/MTextarea.vue';
 import { EditPencil, NavArrowRight, Trash } from '../../components/icons/icons.js';
 import MCollapse from '../../components/overlay/MCollapse.vue';
 import MModal from '../../components/overlay/MModal.vue';
+import { useLastReading } from '../../composables/useReadingProgress.js';
 import { t } from '../../i18n.js';
 import { authStatus, currentUser, isSuperAdmin } from '../../utils/auth.js';
 import { portableToLocalLecture } from '../../utils/lecture-portable.js';
@@ -38,6 +39,7 @@ const revisionId = computed(() => route.query.revision_id ?? '');
 const lecture = ref(null);
 const isWorkbook = computed(() => lecture.value?.kind === 'workbook');
 const chapters = ref([]);
+const lastReading = useLastReading(lecture, shelfSource, revisionId, chapters);
 const printOpen = ref(false);
 const printContext = computed(() => ({
   source: shelfSource.value,
@@ -138,12 +140,12 @@ const openLecture = (sectionId) => {
 };
 
 const enterDoc = () => {
-  // 无小节时不跳转
-  const firstSecId = chapters.value.find((chapter) => chapter.sections?.length)?.sections[0].id;
-  if (!firstSecId) {
-    return;
+  const section =
+    lastReading.value?.section ||
+    chapters.value.find((chapter) => chapter.sections.length)?.sections[0];
+  if (section) {
+    openLecture(section.id);
   }
-  openLecture(firstSecId);
 };
 
 const scrollToCatalog = () => {
@@ -247,7 +249,7 @@ async function addLecture() {
     record.sourceRevisionId = sourceRevisionId;
     await createLocalLecture(record);
     addOpen.value = false;
-    notify(t('已添加到我的书架，可在讲义工作台编辑本地副本'), 'success');
+    notify(t('已保存到本地，可在图书工作台编辑副本'), 'success');
   } catch (error) {
     notify(error.message || t('添加讲义失败，请重试'), 'error');
   } finally {
@@ -403,7 +405,7 @@ async function removeLecture() {
     ) {
       deleteDialogOpen.value = false;
       notify(t('本地讲义已删除'), 'success');
-      await router.push('/my-lecture');
+      await router.push('/today');
     }
   } catch (error) {
     if (currentLoad === loadId) {
@@ -567,11 +569,14 @@ onUnmounted(() => {
               class="main-action"
               variant="primary"
               :mono="true"
+              :disabled="!totalSectionsCount"
+              :title="lastReading?.section.title"
               @click="enterDoc"
             >
-              {{ t(isWorkbook ? '阅读题目册' : '阅读讲义')
+              {{ t(lastReading ? '继续阅读' : isWorkbook ? '阅读题目册' : '阅读讲义')
               }}<span class="action-translation">
-                // {{ isWorkbook ? 'READ WORKBOOK' : 'READ LECTURE' }}</span
+                //
+                {{ lastReading ? 'RESUME' : isWorkbook ? 'READ WORKBOOK' : 'READ LECTURE' }}</span
               >
             </MButton>
             <MButton
@@ -631,7 +636,7 @@ onUnmounted(() => {
               :disabled="addSaving || publicChecking"
               @click="openAddLecture"
             >
-              {{ t('添加到我的书架') }}
+              {{ t('保存到本地') }}
             </MButton>
             <MButton
               v-if="publicCheckError"
@@ -917,6 +922,9 @@ onUnmounted(() => {
                   v-for="sec in chap.sections"
                   :key="sec.id"
                   class="section-entry"
+                  :class="{
+                    'last-read': lastReading?.section.id === sec.id
+                  }"
                   @click="openLecture(sec.id)"
                 >
                   <div class="entry-left">
@@ -930,7 +938,18 @@ onUnmounted(() => {
                   </div>
 
                   <div class="entry-action font-mono">
-                    <span class="read-link">{{ t(isWorkbook ? '查看题目' : '进入讲义') }} →</span>
+                    <span class="read-link"
+                      >{{
+                        t(
+                          lastReading?.section.id === sec.id
+                            ? '上次读到'
+                            : isWorkbook
+                              ? '查看题目'
+                              : '进入讲义'
+                        )
+                      }}
+                      →</span
+                    >
                   </div>
                 </div>
               </div>
@@ -957,7 +976,7 @@ onUnmounted(() => {
     </div>
     <MModal
       :open="addOpen"
-      :title="t('添加到我的书架')"
+      :title="t('保存到本地')"
       :desc="t('下载当前版本为本地讲义，可在讲义工作台编辑。')"
       :confirm-text="t('添加')"
       :busy="addSaving"
@@ -1410,10 +1429,11 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 
+.section-entry.last-read .entry-action,
 .section-entry:hover .entry-action {
   opacity: 1;
   transform: translateX(0);
-  color: var(--accent-primary);
+  color: var(--tag-blue);
 }
 
 .empty-curriculum {

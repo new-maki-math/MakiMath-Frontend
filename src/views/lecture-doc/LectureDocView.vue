@@ -1,21 +1,25 @@
 <script setup>
-import { computed, onUnmounted, provide, ref, shallowRef, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { computed, nextTick, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue';
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 
 import { getCourseSectionContent, toChapters } from '../../api/courses.js';
 import MDataView from '../../components/feedback/MDataView.vue';
+import { notify } from '../../components/feedback/MNotice.vue';
 import MButton from '../../components/form/MButton.vue';
 import { List } from '../../components/icons/icons.js';
 import MDrawer from '../../components/overlay/MDrawer.vue';
 import TypstDoc from '../../components/typst-renderer/TypstDoc.vue';
+import { readingScope } from '../../composables/useReadingProgress.js';
 import { t } from '../../i18n.js';
 import { authStatus, currentUser } from '../../utils/auth.js';
 import { lectureLocation, lectureNavigationOrigin } from '../../utils/lecture-route.js';
+import { readPosition } from '../../utils/reading-history.js';
 import { fetchShelfLectureTree } from '../../utils/shelf-lecture.js';
 import ChapterNav from './ChapterNav.vue';
 import DocFooterNav from './DocFooterNav.vue';
 import OutlineNav from './OutlineNav.vue';
 import { prepareReadingReferences } from './prepare-reading-references.js';
+import { trackReading } from './reading-session.js';
 import SectionAnimation from './SectionAnimation.vue';
 import { useReadingOutline } from './useReadingOutline.js';
 
@@ -46,6 +50,23 @@ const {
   select: selectOutline
 } = useReadingOutline(readingViewport, outlineContent, outlineIdentity);
 let sequence = 0;
+let stopReading;
+let storageWarning = false;
+
+function finishReading() {
+  stopReading?.();
+  stopReading = null;
+}
+
+// 离开阅读页时应在布局移除面包屑、改变视口高度前记录位置。
+onBeforeRouteLeave(finishReading);
+
+function warnAboutProgress() {
+  if (!storageWarning) {
+    storageWarning = true;
+    notify(t('无法保存阅读记录，请检查浏览器存储设置'), 'warn');
+  }
+}
 
 const sections = computed(() =>
   chapters.value.flatMap((chapter) =>
@@ -103,6 +124,7 @@ watch(
   ],
   async ([lectureSlug, selectedChapter, selectedSection]) => {
     const current = ++sequence;
+    finishReading();
     loading.value = true;
     error.value = '';
     content.value = null;
@@ -122,20 +144,50 @@ watch(
         throw failure;
       }
       chapters.value = items;
-      if (section) {
-        const loaded = await getCourseSectionContent(lectureSlug, section.id, tree);
+      const scope = readingScope.value;
+      const book = {
+        bookId: String(tree.id),
+        kind: tree.kind,
+        slug: lectureSlug,
+        source: source.value,
+        revisionId: String(revisionId.value),
+        title: tree.title,
+        chapterSlug: selectedChapter,
+        chapterTitle: chapter.title,
+        sectionSlug: selectedSection,
+        sectionTitle: section.title,
+        coverRevisionId: tree.revision_id || '',
+        coverHash: tree.cover_hash || '',
+        hasCover: Boolean(tree.has_cover)
+      };
+      const [loaded, saved] = await Promise.all([
+        getCourseSectionContent(lectureSlug, section.id, tree),
+        scope ? readPosition(scope, book).catch(warnAboutProgress) : null
+      ]);
+      if (current !== sequence) {
+        return;
+      }
+      const references = await prepareReadingReferences(loaded.source || '', () => {
         if (current !== sequence) {
-          return;
+          throw new Error('阅读内容已切换');
         }
-        const references = await prepareReadingReferences(loaded.source || '', () => {
-          if (current !== sequence) {
-            throw new Error('阅读内容已切换');
-          }
+      });
+      if (current !== sequence) {
+        return;
+      }
+      readingReferences.value = references;
+      content.value = loaded;
+      loading.value = false;
+      await nextTick();
+      if (current === sequence && scope && (loaded.source || loaded.animationSource)) {
+        stopReading = trackReading({
+          viewport: readingViewport.value,
+          root: outlineContent.value,
+          scope,
+          book,
+          saved,
+          onError: warnAboutProgress
         });
-        if (current === sequence) {
-          readingReferences.value = references;
-          content.value = loaded;
-        }
       }
     } catch (failure) {
       if (current === sequence) {
@@ -156,8 +208,9 @@ watch(
     immediate: true
   }
 );
-onUnmounted(() => {
+onBeforeUnmount(() => {
   sequence++;
+  finishReading();
 });
 </script>
 

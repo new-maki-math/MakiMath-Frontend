@@ -25,10 +25,10 @@ import { fetchShelfLectureTree } from '../utils/shelf-lecture.js';
 // 基础页面导航项配置
 export const navItems = [
   {
-    id: 'my-lecture',
-    label: '我的书架',
-    path: '/my-lecture',
-    tag: 'LOCAL',
+    id: 'today',
+    label: 'Today',
+    path: '/today',
+    tag: 'TODAY',
     group: 'primary'
   },
   {
@@ -242,7 +242,7 @@ export function useLayoutState() {
 
   const handleLogout = async () => {
     if (['book-workbench', 'knowledge-workbench'].includes(route.name)) {
-      const result = await router.push('/my-lecture');
+      const result = await router.push('/today');
       if (result) {
         return;
       }
@@ -258,7 +258,7 @@ export function useLayoutState() {
       notify('已在本地退出，服务端会话撤销失败', 'warn');
     }
     if (route.path === '/platform') {
-      router.push('/my-lecture');
+      router.push('/today');
     }
   };
 
@@ -342,7 +342,7 @@ export function useLayoutState() {
       return [
         {
           label: 'APP',
-          to: '/my-lecture'
+          to: '/today'
         },
         ...resourceBreadcrumbs.value
       ];
@@ -351,10 +351,6 @@ export function useLayoutState() {
       'recom-lecture': {
         label: '图书推荐',
         to: '/recom-lecture'
-      },
-      'my-lecture': {
-        label: '我的书架',
-        to: '/my-lecture'
       },
       'platform-reviews': {
         label: '内容审核',
@@ -370,8 +366,8 @@ export function useLayoutState() {
     const isReading = route.name === 'lecture-doc' || route.name === 'local-lecture-doc';
     const prefix = [
       {
-        label: 'APP',
-        to: '/my-lecture'
+        label: lectureOrigin.value === 'today' ? 'Today' : 'APP',
+        to: '/today'
       }
     ];
     if (origin) {
@@ -441,7 +437,7 @@ export function useLayoutState() {
     return [
       {
         label: 'APP',
-        to: '/my-lecture'
+        to: '/today'
       },
       {
         label: currentItem.value.label
@@ -451,6 +447,7 @@ export function useLayoutState() {
 
   const showViewportHeader = computed(() => {
     return (
+      route.name !== 'today' &&
       route.name !== 'ai-lab' &&
       route.name !== 'knowledge-library' &&
       route.name !== 'knowledge-workbench' &&
@@ -466,9 +463,7 @@ export function useLayoutState() {
       route.name === 'ai-lab' ||
       route.name === 'book-workbench' ||
       route.name === 'platform' ||
-      route.path === '/platform' ||
-      route.name === 'my-lecture' ||
-      route.path === '/my-lecture'
+      route.path === '/platform'
     );
   });
 
@@ -478,6 +473,9 @@ export function useLayoutState() {
     );
     if (direct) {
       return direct.id;
+    }
+    if (lectureOrigin.value === 'today' && route.params.lectureSlug) {
+      return 'today';
     }
     for (const breadcrumb of currentBreadcrumbs.value.slice(1)) {
       const target = typeof breadcrumb?.to === 'string' ? breadcrumb.to : breadcrumb?.to?.path;

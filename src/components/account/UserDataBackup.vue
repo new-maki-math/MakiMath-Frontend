@@ -4,6 +4,7 @@ import { computed, onMounted, ref } from 'vue';
 import { workbenchPanelState } from '../../composables/useWorkbenchGuard.js';
 import { t } from '../../i18n.js';
 import { FILE_CACHE_DATABASE } from '../../utils/file-cache.js';
+import { READING_DATABASE } from '../../utils/reading-history.js';
 import {
   clearRecoveryBackup,
   deleteSelectedDatabases,
@@ -55,6 +56,8 @@ const visibleDatabases = computed(() =>
 let sequence = 0;
 
 const labels = {
+  [READING_DATABASE]: '阅读进度与时长',
+  MakiMath_Schedule: '日程',
   [FILE_CACHE_DATABASE]: '资源文件缓存',
   MakiMath_LocalLectures: '本地讲义',
   MakiMath_KnowledgeMastery: '知识点掌握记录',
@@ -278,7 +281,9 @@ onMounted(updateRecovery);
 <template>
   <div
     class="backup-actions"
-    :class="{ 'is-collapsed': collapsed }"
+    :class="{
+      'is-collapsed': collapsed
+    }"
   >
     <MButton
       variant="ghost"

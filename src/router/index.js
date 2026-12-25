@@ -22,7 +22,7 @@ const AiLabView = loadPage(() => import('../views/ai-lab/AiLabView.vue'));
 const ResourceCenterView = loadPage(
   () => import('../views/resource-center/ResourceCenterPage.vue')
 );
-const MyLectureView = loadPage(() => import('../views/my-lecture/MyLectureView.vue'));
+const TodayView = loadPage(() => import('../views/today/TodayView.vue'));
 const LectureHomeView = loadPage(() => import('../views/lecture-home/LectureHomeView.vue'));
 const LectureDocView = loadPage(() => import('../views/lecture-doc/LectureDocView.vue'));
 const KnowledgeView = loadPage(() => import('../views/knowledge/KnowledgeView.vue'));
@@ -45,11 +45,17 @@ const PlatformView = loadPage(() => import('../views/platform/PlatformView.vue')
 export const routes = [
   {
     path: '/',
-    redirect: '/my-lecture'
+    alias: ['/how-to-use', '/my-lecture'],
+    redirect: '/today'
   },
   {
-    path: '/how-to-use',
-    redirect: '/my-lecture'
+    path: '/today',
+    name: 'today',
+    component: TodayView,
+    meta: {
+      title: 'Today',
+      tag: 'TODAY'
+    }
   },
   {
     path: '/ai-lab',
@@ -175,15 +181,6 @@ export const routes = [
     meta: {
       title: '资源中心',
       tag: 'RESOURCES'
-    }
-  },
-  {
-    path: '/my-lecture',
-    name: 'my-lecture',
-    component: MyLectureView,
-    meta: {
-      title: '我的书架',
-      tag: 'LOCAL'
     }
   },
   {

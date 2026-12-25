@@ -292,7 +292,7 @@ watch(
     <main
       class="mobile-viewport"
       :class="{
-        'is-lecture-shelf': route.name === 'my-lecture' || route.name === 'ai-lab',
+        'is-ai-lab': route.name === 'ai-lab',
         'is-reading': route.name === 'lecture-doc' || route.name === 'local-lecture-doc'
       }"
     >
@@ -319,7 +319,7 @@ watch(
           </p>
           <MButton
             size="sm"
-            @click="handleNavClick('/my-lecture')"
+            @click="handleNavClick('/today')"
             >{{ t('返回首页') }}</MButton
           >
         </div>
@@ -621,11 +621,11 @@ watch(
   min-height: 0;
 }
 
-.mobile-viewport.is-lecture-shelf,
+.mobile-viewport.is-ai-lab,
 .mobile-viewport.is-reading {
   overflow: hidden;
 }
-.mobile-viewport.is-lecture-shelf .mobile-content-container,
+.mobile-viewport.is-ai-lab .mobile-content-container,
 .mobile-viewport.is-reading .mobile-content-container {
   min-height: 0;
   overflow: hidden;
@@ -646,8 +646,7 @@ watch(
 }
 
 .uses-document-scroll .mobile-viewport,
-.uses-document-scroll .mobile-viewport .mobile-content-container,
-.uses-document-scroll :deep(.my-lecture) {
+.uses-document-scroll .mobile-viewport .mobile-content-container {
   overflow: visible;
 }
 

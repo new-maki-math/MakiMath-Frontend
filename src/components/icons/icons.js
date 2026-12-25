@@ -2,7 +2,8 @@ import { defineComponent, h } from 'vue';
 
 // 全部图标使用同一坐标系并继承文字颜色。
 const paths = {
-  AiLab: 'M12 2.5 14.1 8.9 20.5 11l-6.4 2.1L12 19.5l-2.1-6.4L3.5 11l6.4-2.1zm7 12.5 1.1 3.4 3.4 1.1-3.4 1.1L19 24l-1.1-3.4-3.4-1.1 3.4-1.1z',
+  AiLab:
+    'M12 2.5 14.1 8.9 20.5 11l-6.4 2.1L12 19.5l-2.1-6.4L3.5 11l6.4-2.1zm7 12.5 1.1 3.4 3.4 1.1-3.4 1.1L19 24l-1.1-3.4-3.4-1.1 3.4-1.1z',
   SendArrow:
     'M12 3.75a1 1 0 0 1 .71.29l6 6a1 1 0 0 1-1.42 1.42L13 7.16V19.25a1 1 0 0 1-2 0V7.16l-4.29 4.3a1 1 0 1 1-1.42-1.42l6-6a1 1 0 0 1 .71-.29',
   Settings:
@@ -73,8 +74,6 @@ const paths = {
     'M10 3a7 7 0 1 0 4.35 12.48l4.94 4.94 1.41-1.41-4.94-4.94A7 7 0 0 0 10 3m0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10m-1 1.5v2.5H6.5v2H9v2.5h2V11h2.5V9H11V6.5z',
   ZoomOut:
     'M10 3a7 7 0 1 0 4.35 12.48l4.94 4.94 1.41-1.41-4.94-4.94A7 7 0 0 0 10 3m0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10M6.5 9v2h7V9z',
-  Shelf:
-    'M4 4.75C4 3.78 4.78 3 5.75 3h2.5C9.22 3 10 3.78 10 4.75v13.5c0 .97-.78 1.75-1.75 1.75h-2.5A1.75 1.75 0 0 1 4 18.25zm2.25 1a.75.75 0 0 0 0 1.5h1.5a.75.75 0 0 0 0-1.5zm5.25-1c0-.97.78-1.75 1.75-1.75h2.5c.97 0 1.75.78 1.75 1.75v13.5c0 .97-.78 1.75-1.75 1.75h-2.5a1.75 1.75 0 0 1-1.75-1.75zm2.25 1a.75.75 0 0 0 0 1.5h1.5a.75.75 0 0 0 0-1.5zM2.75 21a.75.75 0 0 1 .75-.75h17a.75.75 0 0 1 0 1.5h-17a.75.75 0 0 1-.75-.75m15.95-4.24-1.02-9.58a1.5 1.5 0 0 1 1.33-1.65l.5-.05a1.5 1.5 0 0 1 1.65 1.33l1.02 9.58a1.5 1.5 0 0 1-1.33 1.65l-.5.05a1.5 1.5 0 0 1-1.65-1.33',
   Knowledge:
     'M4 3h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1m10 0h6a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1m0 7h6a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1M4 13h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1m10 4h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-2a1 1 0 0 1 1-1',
   QuestionBank:
@@ -167,7 +166,6 @@ export const WarningCircleSolid = createIcon('WarningCircleSolid');
 export const Xmark = createIcon('Xmark');
 export const ZoomIn = createIcon('ZoomIn');
 export const ZoomOut = createIcon('ZoomOut');
-export const Shelf = createIcon('Shelf');
 export const Knowledge = createIcon('Knowledge');
 export const QuestionBank = createIcon('QuestionBank');
 export const MistakeBook = createIcon('MistakeBook');

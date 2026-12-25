@@ -1,6 +1,8 @@
+const lectureOrigins = ['recom-lecture', 'today', 'platform-reviews'];
+
 export function lectureNavigationOrigin() {
   const origin = typeof history === 'undefined' ? '' : history.state?.lectureOrigin;
-  return ['recom-lecture', 'my-lecture', 'platform-reviews'].includes(origin) ? origin : '';
+  return lectureOrigins.includes(origin) ? origin : '';
 }
 
 export function lectureLocation({
@@ -43,7 +45,7 @@ export function lectureLocation({
           lectureSlug: slug
         },
     query,
-    ...(['recom-lecture', 'my-lecture', 'platform-reviews'].includes(origin)
+    ...(lectureOrigins.includes(origin)
       ? {
           state: {
             lectureOrigin: origin

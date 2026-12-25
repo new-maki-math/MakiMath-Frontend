@@ -10,12 +10,6 @@
   --radius: 6px;
   --radius-full: 9999px;
 
-  /* 书架与台历 */
-  --shelf-face: color-mix(in srgb, var(--border-hover) 42%, var(--bg-surface));
-  --shelf-edge: color-mix(in srgb, var(--border-hover) 65%, var(--bg-surface));
-  --calendar-paper: color-mix(in srgb, var(--bg-elevated) 88%, var(--bg-surface));
-  --calendar-band: color-mix(in srgb, var(--shelf-face) 38%, var(--calendar-paper));
-
   /* 字体 */
   --font-mono-latin:
     ui-monospace, 'SFMono-Regular', 'Cascadia Code', 'Roboto Mono', Menlo, Monaco, Consolas;
