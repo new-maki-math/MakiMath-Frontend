@@ -1,9 +1,7 @@
-import { defineAsyncComponent, defineComponent, h, watch } from 'vue';
+import { defineAsyncComponent, defineComponent, h } from 'vue';
 import { createRouter, createWebHistory } from 'vue-router';
 
 import MPageStatus from '../components/feedback/MPageStatus.vue';
-import { aiFeaturesEnabled, canUseAi } from '../utils/ai-access.js';
-import { authStatus, initAuth } from '../utils/auth.js';
 
 function loadPage(loader) {
   const Page = defineAsyncComponent({
@@ -244,38 +242,6 @@ const router = createRouter({
       left: 0,
       top: 0
     };
-  }
-});
-
-router.beforeEach((to) => {
-  if (
-    to.name === 'ai-lab' &&
-    (!aiFeaturesEnabled ||
-      (!canUseAi.value && !['initializing', 'error'].includes(authStatus.value)))
-  ) {
-    return {
-      name: 'my-lecture',
-      replace: true
-    };
-  }
-});
-
-router.afterEach(async (to, _from, failure) => {
-  if (failure || to.name !== 'ai-lab' || canUseAi.value) {
-    return;
-  }
-  await initAuth();
-  if (router.currentRoute.value === to && !canUseAi.value) {
-    router.replace({
-      name: 'my-lecture'
-    });
-  }
-});
-watch(canUseAi, (allowed) => {
-  if (!allowed && router.currentRoute.value.name === 'ai-lab') {
-    router.replace({
-      name: 'my-lecture'
-    });
   }
 });
 

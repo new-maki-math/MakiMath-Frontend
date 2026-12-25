@@ -12,6 +12,7 @@ import KnowledgeSearchOverlay from '../components/knowledge/KnowledgeSearchOverl
 import MModal from '../components/overlay/MModal.vue';
 import { t } from '../i18n.js';
 import { authenticate, authStatus } from '../utils/auth.js';
+import AiPinDialog from '../views/ai-lab/AiPinDialog.vue';
 import LayoutDesktop from './LayoutDesktop.vue';
 import LayoutMobile from './LayoutMobile.vue';
 import { useLayoutState } from './useLayoutState.js';
@@ -173,6 +174,7 @@ provide('openKnowledgeSearch', (node, focusTarget) =>
 
     <!-- 全局轻量浮动通知组件 -->
     <MNotice />
+    <AiPinDialog />
 
     <!-- 全局用户详情与安全设置弹窗 -->
     <MUserModal

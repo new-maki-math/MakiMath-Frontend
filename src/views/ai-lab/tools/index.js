@@ -1,4 +1,3 @@
-import { canUseAi } from '../../../utils/ai-access.js';
 import { knowledgeTool, searchKnowledge } from './knowledge.js';
 import { lecturesTool, searchLectures } from './lectures.js';
 import { getLearningMastery, masteryTool, validateMasteryArguments } from './mastery.js';
@@ -23,11 +22,6 @@ export function getAiToolContext(userText) {
 }
 
 export async function executeAiTool(call, signal, context = {}) {
-  if (!canUseAi.value) {
-    return {
-      error: '当前账号无权使用 AI 工具'
-    };
-  }
   const name = call?.function?.name;
   if (
     !['search_knowledge', 'search_questions', 'search_lectures', 'get_learning_mastery'].includes(

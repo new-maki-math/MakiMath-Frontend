@@ -19,18 +19,12 @@ import MPageStatus from '../../components/feedback/MPageStatus.vue';
 import MButton from '../../components/form/MButton.vue';
 import { BookmarkSolid, Copy, NavArrowDown } from '../../components/icons/icons.js';
 import MModal from '../../components/overlay/MModal.vue';
-import { canUseAi } from '../../utils/ai-access.js';
 import {
   deleteAiConversation,
   listAiConversations,
   saveAiConversation
 } from '../../utils/ai-conversations.js';
-import {
-  getAiConfiguration,
-  getSavedAiConfiguration,
-  hasSessionCredential,
-  useSessionCredential
-} from '../../utils/ai-credentials.js';
+import { getAiConfiguration, useSessionCredential } from '../../utils/ai-credentials.js';
 import { readAiStream } from '../../utils/ai-stream.js';
 import { lectureLocation } from '../../utils/lecture-route.js';
 import QuestionDetailDialog from '../question-bank/QuestionDetailDialog.vue';
@@ -38,7 +32,6 @@ import AiComposer from './AiComposer.vue';
 import AiImagePreview from './AiImagePreview.vue';
 import AiMarkdown from './AiMarkdown.vue';
 import AiSettingsDialog from './AiSettingsDialog.vue';
-import AiUnlockDialog from './AiUnlockDialog.vue';
 import { pendingCardMessage } from './card-message.js';
 import ConversationList from './ConversationList.vue';
 import MessageTimeline from './MessageTimeline.vue';
@@ -57,8 +50,6 @@ const conversations = ref([]);
 const activeId = ref('');
 const busy = ref(false);
 const storageLoading = ref(true);
-const credentialLoading = ref(true);
-const lockedConfiguration = ref(null);
 const pendingConversationId = ref('');
 const toolStatus = ref('');
 const content = ref(null);
@@ -328,12 +319,7 @@ function generateTitle(conversation, config, model) {
   const task = previous
     .catch(() => {})
     .then(async () => {
-      if (
-        !canUseAi.value ||
-        !mounted ||
-        deletingIds.has(conversation.id) ||
-        conversation.titleIsPreset === false
-      ) {
+      if (!mounted || deletingIds.has(conversation.id) || conversation.titleIsPreset === false) {
         return;
       }
       const context = conversation.messages
@@ -439,29 +425,6 @@ onMounted(async () => {
     storageLoading.value = false;
   }
 });
-onMounted(async () => {
-  try {
-    const saved = await getSavedAiConfiguration();
-    if (mounted && saved && !hasSessionCredential(saved.provider, saved.baseUrl)) {
-      lockedConfiguration.value = saved;
-    }
-  } catch {
-    if (mounted) {
-      notify('无法读取本地凭证', 'error');
-    }
-  } finally {
-    if (mounted) {
-      credentialLoading.value = false;
-    }
-  }
-});
-function unlockComplete({ needsSettings }) {
-  lockedConfiguration.value = null;
-  composer.value?.updateModels();
-  if (needsSettings) {
-    settingsOpen.value = true;
-  }
-}
 function readImage(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -471,9 +434,6 @@ function readImage(file) {
   });
 }
 async function sendMessage({ text, files, model, reference }) {
-  if (!canUseAi.value) {
-    return;
-  }
   const config = getAiConfiguration();
   if (!config || !config.models.some((item) => item.id === model)) {
     notify('请先完成 AI 设置', 'error');
@@ -790,12 +750,9 @@ function sendCardMessage() {
   const message = pendingCardMessage.value;
   if (
     !message ||
-    !canUseAi.value ||
     !pageActive ||
     router.currentRoute.value.name !== 'ai-lab' ||
     storageLoading.value ||
-    credentialLoading.value ||
-    lockedConfiguration.value ||
     busy.value
   ) {
     return;
@@ -805,13 +762,9 @@ function sendCardMessage() {
   newConversation();
   sendMessage(message);
 }
-watch(
-  [pendingCardMessage, storageLoading, credentialLoading, lockedConfiguration, busy],
-  sendCardMessage,
-  {
-    flush: 'post'
-  }
-);
+watch([pendingCardMessage, storageLoading, busy], sendCardMessage, {
+  flush: 'post'
+});
 watch(messagesArea, (element) => {
   messagesObserver?.disconnect();
   if (!element || typeof ResizeObserver === 'undefined') {
@@ -882,10 +835,20 @@ onBeforeUnmount(() => {
     />
     <div
       class="ai-lab-main"
+      :class="{
+        'has-conversation-title': conversationsCollapsed
+      }"
       :style="{
         '--composer-height': `${composerHeight}px`
       }"
     >
+      <div
+        v-if="conversationsCollapsed && !storageLoading"
+        class="ai-lab-conversation-title"
+        :title="activeConversation?.title || '新对话'"
+      >
+        {{ activeConversation?.title || '新对话' }}
+      </div>
       <div
         ref="content"
         class="ai-lab-content"
@@ -898,7 +861,7 @@ onBeforeUnmount(() => {
         @pointerdown="followStreaming = false"
         @keydown="onContentKey"
       >
-        <MPageStatus v-if="storageLoading || credentialLoading" />
+        <MPageStatus v-if="storageLoading" />
         <div
           v-else-if="!activeConversation?.messages.length"
           class="ai-lab-empty"
@@ -1037,7 +1000,7 @@ onBeforeUnmount(() => {
       </Transition>
       <AiComposer
         ref="composer"
-        :busy="busy || storageLoading || credentialLoading || Boolean(lockedConfiguration)"
+        :busy="busy || storageLoading"
         :has-messages="storageLoading || Boolean(activeConversation?.messages.length)"
         @height="composerHeight = $event"
         @send="sendMessage"
@@ -1057,11 +1020,6 @@ onBeforeUnmount(() => {
       :open="settingsOpen"
       @saved="composer?.updateModels()"
       @close="settingsOpen = false"
-    />
-    <AiUnlockDialog
-      :configuration="lockedConfiguration"
-      @unlocked="unlockComplete"
-      @deleted="lockedConfiguration = null"
     />
     <MModal
       :open="dialogMode === 'rename'"
@@ -1176,14 +1134,31 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 .ai-lab-main {
+  --ai-lab-title-height: 0px;
   position: relative;
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  margin-left: 48px;
   overflow: hidden;
+}
+.ai-lab-main.has-conversation-title {
+  --ai-lab-title-height: 48px;
+}
+.ai-lab-conversation-title {
+  position: absolute;
+  top: 8px;
+  right: 48px;
+  left: 48px;
+  height: 34px;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--font-size-smaller);
+  font-weight: var(--font-weight-semibold);
+  line-height: 34px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ai-lab-list-backdrop {
   position: absolute;
@@ -1209,7 +1184,7 @@ onBeforeUnmount(() => {
 }
 .ai-lab-content {
   position: absolute;
-  inset: 0;
+  inset: var(--ai-lab-title-height) 0 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1219,6 +1194,7 @@ onBeforeUnmount(() => {
 }
 .ai-lab-content.has-messages {
   display: block;
+  padding-right: 48px;
   padding-left: 48px;
 }
 .ai-lab-empty {

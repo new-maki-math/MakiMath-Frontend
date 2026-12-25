@@ -5,7 +5,6 @@ import { invalidateCourseRequests, toChapters } from '../api/courses.js';
 import { notify } from '../components/feedback/MNotice.vue';
 import { workbenchPanelState } from '../composables/useWorkbenchGuard.js';
 import { t } from '../i18n.js';
-import { canUseAi } from '../utils/ai-access.js';
 import {
   authStatus,
   currentUser,
@@ -37,8 +36,7 @@ export const navItems = [
     label: 'AI Lab',
     path: '/ai-lab',
     tag: 'AI LAB',
-    group: 'primary',
-    requiresAi: true
+    group: 'primary'
   },
   {
     id: 'knowledge',
@@ -121,12 +119,7 @@ export function useLayoutState() {
   const progressBarRef = ref(null);
   const navigationGroups = computed(() => {
     const visible = navItems
-      .filter(
-        (item) =>
-          !item.sidebarHidden &&
-          (!item.adminOnly || isSuperAdmin.value) &&
-          (!item.requiresAi || canUseAi.value)
-      )
+      .filter((item) => !item.sidebarHidden && (!item.adminOnly || isSuperAdmin.value))
       .map((item) => ({
         ...item,
         label: t(item.label)

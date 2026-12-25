@@ -5,29 +5,23 @@ import MEmpty from '../../components/feedback/MEmpty.vue';
 import { notify } from '../../components/feedback/MNotice.vue';
 import MButton from '../../components/form/MButton.vue';
 import MCheckbox from '../../components/form/MCheckbox.vue';
-import MRadio from '../../components/form/MRadio.vue';
 import MSelect from '../../components/form/MSelect.vue';
 import MModal from '../../components/overlay/MModal.vue';
-import { canUseAi } from '../../utils/ai-access.js';
 import {
   AI_PROVIDERS,
-  beginCredentialWarning,
-  cancelCredentialWarning,
   deleteAiCredential,
   getAiConfiguration,
   getSavedAiConfiguration,
   hasSavedAiCredential,
   hasSessionCredential,
   resolveAiBaseUrl,
-  saveAiCredential,
+  saveAiPinCredential,
   setAiConfiguration,
   setSessionCredential,
-  unlockAiCredential,
-  updateSavedAiConfiguration,
-  useSessionCredential,
-  warningRemaining
+  useSessionCredential
 } from '../../utils/ai-credentials.js';
 import { loadSavedAiModels, saveAiModels } from '../../utils/ai-models.js';
+import AiPinDialog from './AiPinDialog.vue';
 
 const props = defineProps({
   zIndex: {
@@ -70,37 +64,25 @@ function restoreModels(fallback = []) {
     }));
   selectedModelIds.value = saved?.selectedIds || fallback.map((item) => item.id);
 }
-const storageMode = ref('session');
 const configured = ref(false);
 const saved = ref(false);
 const loading = ref(false);
-const prompt = ref('');
-const remaining = ref(5);
+const confirmDelete = ref(false);
 const busy = ref(false);
+const encryptKey = ref(false);
+const pinSetup = ref(false);
+const savingPin = ref(false);
 const keyInput = ref(null);
-const passphraseInput = ref(null);
-const confirmPassphraseInput = ref(null);
 const providerOptions = Object.entries(AI_PROVIDERS).map(([value, item]) => ({
   value,
   label: item.label
 }));
-let warning;
-let timer;
 let requestController;
 let revision = 0;
 
 function clearInput(input) {
   if (input.value) {
     input.value.value = '';
-  }
-}
-
-function stopWarning() {
-  clearInterval(timer);
-  timer = undefined;
-  if (warning) {
-    cancelCredentialWarning(warning);
-    warning = undefined;
   }
 }
 
@@ -129,20 +111,18 @@ async function updateStatus() {
 
 function changeProvider(value) {
   resetRequest();
-  stopWarning();
   provider.value = value;
   baseUrl.value = AI_PROVIDERS[value].baseUrl;
   restoreModels();
-  storageMode.value = 'session';
+  encryptKey.value = false;
   clearInput(keyInput);
   updateStatus();
 }
 
 function changeBaseUrl() {
   resetRequest();
-  stopWarning();
-  storageMode.value = 'session';
   restoreModels();
+  encryptKey.value = false;
   clearInput(keyInput);
   updateStatus();
 }
@@ -151,48 +131,7 @@ function changeCredential() {
   resetRequest();
 }
 
-function closePrompt() {
-  clearInput(passphraseInput);
-  clearInput(confirmPassphraseInput);
-  if (prompt.value === 'warning') {
-    stopWarning();
-  }
-  prompt.value = '';
-}
-
-function beginWarning() {
-  try {
-    stopWarning();
-    warning = beginCredentialWarning(provider.value, baseUrl.value);
-    remaining.value = 5;
-    prompt.value = 'warning';
-    timer = setInterval(() => {
-      remaining.value = Math.ceil(warningRemaining(warning) / 1000);
-    }, 100);
-  } catch (issue) {
-    notify(issue.message, 'error');
-  }
-}
-
-function acceptWarning() {
-  if (!warning || warningRemaining(warning) > 0) {
-    return;
-  }
-  clearInterval(timer);
-  timer = undefined;
-  storageMode.value = 'encrypted';
-  prompt.value = '';
-}
-
-function chooseSession() {
-  stopWarning();
-  storageMode.value = 'session';
-}
-
 async function loadModels() {
-  if (!canUseAi.value) {
-    return;
-  }
   resetRequest();
   const previousNames = new Map(models.value.map((item) => [item.id, item.name]));
   const currentRevision = revision;
@@ -268,114 +207,59 @@ async function loadModels() {
   }
 }
 
-async function save() {
+function selectedModels() {
+  return models.value.filter((item) => selectedModelIds.value.includes(item.id));
+}
+
+function finishSave() {
+  clearInput(keyInput);
+  emit('saved');
+  notify('AI 设置已保存', 'success');
+  emit('close');
+}
+
+function save() {
   try {
     resolveAiBaseUrl(provider.value, baseUrl.value);
     if (!selectedModelIds.value.length) {
       throw new Error('请至少选择一个模型');
     }
     const key = keyInput.value?.value.trim() || '';
-    if (storageMode.value === 'encrypted') {
+    if (encryptKey.value) {
       if (!key) {
-        throw new Error('请输入要保存的 API Key');
+        throw new Error('请输入要加密保存的 API Key');
       }
-      if (!warning || warningRemaining(warning) > 0) {
-        stopWarning();
-        storageMode.value = 'session';
-        throw new Error('请重新选择加密保存并阅读风险提示');
-      }
-      prompt.value = 'save';
+      pinSetup.value = true;
       return;
     }
     if (key) {
       setSessionCredential(provider.value, baseUrl.value, key);
     } else if (!hasSessionCredential(provider.value, baseUrl.value)) {
-      throw new Error('请输入 API Key 或解锁已保存的凭证');
+      throw new Error('请输入 API Key');
     }
-    setAiConfiguration(
-      provider.value,
-      baseUrl.value,
-      models.value.filter((item) => selectedModelIds.value.includes(item.id))
-    );
-    if (saved.value && !key) {
-      await updateSavedAiConfiguration(
-        provider.value,
-        baseUrl.value,
-        models.value.filter((item) => selectedModelIds.value.includes(item.id))
-      );
-    }
-    clearInput(keyInput);
-    emit('saved');
-    notify('AI 设置已保存', 'success');
-    emit('close');
+    setAiConfiguration(provider.value, baseUrl.value, selectedModels());
+    finishSave();
   } catch (issue) {
     notify(issue.message, 'error');
   }
 }
 
-async function confirmCredential() {
-  const passphrase = passphraseInput.value?.value || '';
-  if (!passphrase) {
-    notify('请输入独立口令', 'error');
-    return;
-  }
-  if (prompt.value === 'save' && passphrase !== confirmPassphraseInput.value?.value) {
-    notify('两次输入的口令不一致', 'error');
-    return;
-  }
-  busy.value = true;
+async function saveWithPin(pin) {
+  savingPin.value = true;
   try {
-    if (prompt.value === 'save') {
-      const key = keyInput.value?.value.trim() || '';
-      await saveAiCredential({
-        provider: provider.value,
-        baseUrl: baseUrl.value,
-        credential: key,
-        passphrase,
-        warning,
-        models: models.value.filter((item) => selectedModelIds.value.includes(item.id))
-      });
-      warning = undefined;
-      setSessionCredential(provider.value, baseUrl.value, key);
-      setAiConfiguration(
-        provider.value,
-        baseUrl.value,
-        models.value.filter((item) => selectedModelIds.value.includes(item.id))
-      );
-      clearInput(keyInput);
-      clearInput(passphraseInput);
-      clearInput(confirmPassphraseInput);
-      prompt.value = '';
-      emit('saved');
-      notify('AI 设置已保存', 'success');
-      emit('close');
-    } else {
-      await unlockAiCredential(provider.value, baseUrl.value, passphrase);
-      clearInput(passphraseInput);
-      clearInput(confirmPassphraseInput);
-      prompt.value = '';
-      configured.value = true;
-      if (selectedModelIds.value.length) {
-        setAiConfiguration(
-          provider.value,
-          baseUrl.value,
-          models.value.filter((item) => selectedModelIds.value.includes(item.id))
-        );
-        emit('saved');
-      }
-      notify('凭证已解锁', 'success');
-    }
+    await saveAiPinCredential({
+      provider: provider.value,
+      baseUrl: baseUrl.value,
+      credential: keyInput.value?.value.trim() || '',
+      models: selectedModels(),
+      pin
+    });
+    pinSetup.value = false;
+    finishSave();
   } catch (issue) {
-    notify(issue.message, 'error');
-    if (prompt.value === 'save') {
-      stopWarning();
-      storageMode.value = 'session';
-      clearInput(passphraseInput);
-      clearInput(confirmPassphraseInput);
-      prompt.value = '';
-    }
+    notify(issue.message || '加密保存失败', 'error');
   } finally {
-    busy.value = false;
+    savingPin.value = false;
   }
 }
 
@@ -383,10 +267,8 @@ async function removeSaved() {
   busy.value = true;
   try {
     await deleteAiCredential(provider.value, baseUrl.value);
-    prompt.value = '';
-    configured.value = false;
+    confirmDelete.value = false;
     saved.value = false;
-    clearInput(keyInput);
   } catch {
     notify('删除凭证失败，请重试', 'error');
   } finally {
@@ -421,7 +303,7 @@ async function restoreSavedConfiguration() {
     restoreModels(savedModels);
     await updateStatus();
   } catch {
-    // 已保存的凭证仍可通过手动选择服务商和地址解锁。
+    // 读取旧配置失败时仍可手动设置服务商和模型。
   }
 }
 
@@ -433,22 +315,17 @@ watch(
       restoreSavedConfiguration();
     } else {
       resetRequest();
-      stopWarning();
       clearInput(keyInput);
-      clearInput(passphraseInput);
-      clearInput(confirmPassphraseInput);
-      prompt.value = '';
-      storageMode.value = 'session';
+      confirmDelete.value = false;
+      encryptKey.value = false;
+      pinSetup.value = false;
     }
   }
 );
 
 onBeforeUnmount(() => {
   resetRequest();
-  stopWarning();
   clearInput(keyInput);
-  clearInput(passphraseInput);
-  clearInput(confirmPassphraseInput);
 });
 </script>
 
@@ -501,16 +378,10 @@ onBeforeUnmount(() => {
             @input="changeCredential"
           />
           <MButton
-            v-if="saved && !configured"
-            type="button"
-            @click="prompt = 'unlock'"
-            >解锁已保存凭证</MButton
-          >
-          <MButton
             v-if="saved"
             variant="ghost"
             type="button"
-            @click="prompt = 'delete'"
+            @click="confirmDelete = true"
             >删除已保存凭证</MButton
           >
           <MButton
@@ -573,25 +444,14 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
-      <fieldset class="ai-settings-storage">
-        <legend class="ai-settings-label">凭证保存方式</legend>
-        <MRadio
-          :model-value="storageMode"
-          value="session"
-          name="ai-credential-mode"
-          @update:model-value="chooseSession"
-        >
-          仅本次会话有效
-        </MRadio>
-        <MRadio
-          :model-value="storageMode"
-          value="encrypted"
-          name="ai-credential-mode"
-          @click.prevent="storageMode !== 'encrypted' && beginWarning()"
-        >
-          加密保存在此浏览器
-        </MRadio>
-      </fieldset>
+      <MCheckbox v-model="encryptKey">加密保存 API Key</MCheckbox>
+      <p class="ai-settings-note">启用加密保存时需要设置 6 位 PIN。默认仅在本次会话使用。</p>
+      <p
+        v-if="saved && !configured"
+        class="ai-settings-note"
+      >
+        检测到旧版保存的凭证，请重新输入 API Key。
+      </p>
       <div class="ai-settings-actions">
         <MButton
           variant="ghost"
@@ -608,104 +468,22 @@ onBeforeUnmount(() => {
     </form>
   </MModal>
 
-  <MModal
-    :z-index="zIndex"
-    :open="prompt === 'warning'"
-    title="保存凭证的风险"
-    width="480px"
-    hide-footer
-    show-close
-    @close="closePrompt"
-  >
-    <div class="ai-settings-prompt">
-      <p>
-        API Key
-        会加密保存在当前浏览器，需要独立口令解锁。即使加密，同源恶意脚本、浏览器扩展或受感染的设备仍可能在解锁时读取密钥。请使用强口令并妥善保管。
-      </p>
-      <p>OpenRouter OAuth 签发的 Key 仅支持本次会话。</p>
-      <div class="ai-settings-actions">
-        <MButton
-          type="button"
-          variant="ghost"
-          @click="closePrompt"
-          >取消</MButton
-        >
-        <MButton
-          type="button"
-          variant="primary"
-          :disabled="remaining > 0"
-          @click="acceptWarning"
-          >{{ remaining > 0 ? `请阅读（${remaining} 秒）` : '我已了解' }}</MButton
-        >
-      </div>
-    </div>
-  </MModal>
+  <AiPinDialog
+    setup
+    :open="pinSetup"
+    :saving="savingPin"
+    @close="pinSetup = false"
+    @save="saveWithPin"
+  />
 
   <MModal
     :z-index="zIndex"
-    :open="prompt === 'save' || prompt === 'unlock'"
-    :title="prompt === 'save' ? '设置独立口令' : '解锁凭证'"
-    width="440px"
-    hide-footer
-    show-close
-    @close="closePrompt"
-  >
-    <form
-      class="ai-settings-prompt"
-      @submit.prevent="confirmCredential"
-    >
-      <label class="ai-settings-field"
-        ><span class="ai-settings-label">独立口令</span
-        ><input
-          ref="passphraseInput"
-          type="password"
-          class="ai-settings-input"
-          autocomplete="new-password"
-      /></label>
-      <label
-        v-if="prompt === 'save'"
-        class="ai-settings-field"
-      >
-        <span class="ai-settings-label">确认独立口令</span>
-        <input
-          ref="confirmPassphraseInput"
-          type="password"
-          class="ai-settings-input"
-          autocomplete="new-password"
-        />
-      </label>
-      <p
-        v-if="prompt === 'save'"
-        class="ai-settings-note"
-      >
-        请妥善保管口令；遗失后无法找回已保存的 Key。
-      </p>
-      <div class="ai-settings-actions">
-        <MButton
-          type="button"
-          variant="ghost"
-          :disabled="busy"
-          @click="closePrompt"
-          >取消</MButton
-        >
-        <MButton
-          type="submit"
-          variant="primary"
-          :disabled="busy"
-          >{{ busy ? '处理中…' : '确认' }}</MButton
-        >
-      </div>
-    </form>
-  </MModal>
-
-  <MModal
-    :z-index="zIndex"
-    :open="prompt === 'delete'"
+    :open="confirmDelete"
     title="删除已保存凭证"
     width="440px"
     hide-footer
     show-close
-    @close="closePrompt"
+    @close="confirmDelete = false"
   >
     <div class="ai-settings-prompt">
       <p>确定删除当前服务商在此浏览器中保存的 Key？此操作不会撤销服务商的 Key。</p>
@@ -713,7 +491,7 @@ onBeforeUnmount(() => {
         <MButton
           variant="ghost"
           :disabled="busy"
-          @click="closePrompt"
+          @click="confirmDelete = false"
           >取消</MButton
         ><MButton
           variant="danger"
@@ -841,17 +619,6 @@ onBeforeUnmount(() => {
   color: var(--text-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.ai-settings-storage {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.ai-settings-storage .m-choice {
-  align-items: center;
 }
 .ai-settings-note,
 .ai-settings-prompt p {

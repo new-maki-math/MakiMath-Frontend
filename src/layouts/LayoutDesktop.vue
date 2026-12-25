@@ -8,7 +8,6 @@ import MThemeSwitcher from '../components/app/MThemeSwitcher.vue';
 import MUpdateLog from '../components/app/MUpdateLog.vue';
 import SearchBar from '../components/app/SearchBar.vue';
 import ViewportHeader from '../components/app/ViewportHeader.vue';
-import MPageStatus from '../components/feedback/MPageStatus.vue';
 import {
   HelpCircle,
   LogOut,
@@ -18,7 +17,6 @@ import {
   UserCircle
 } from '../components/icons/icons.js';
 import { t } from '../i18n.js';
-import { canUseAi } from '../utils/ai-access.js';
 import NavigationIcon from './NavigationIcon.vue';
 import { useLayoutState } from './useLayoutState.js';
 
@@ -272,16 +270,12 @@ const toggleSidebar = () => {
 
         <slot :current-item="currentItem">
           <RouterView v-slot="{ Component, route: viewRoute }">
-            <KeepAlive v-if="canUseAi">
+            <KeepAlive>
               <component
                 :is="Component"
                 v-if="viewRoute.name === 'ai-lab'"
               />
             </KeepAlive>
-            <MPageStatus
-              v-if="viewRoute.name === 'ai-lab' && !canUseAi"
-              text="正在验证登录状态"
-            />
             <component
               :is="Component"
               v-if="viewRoute.name !== 'ai-lab'"

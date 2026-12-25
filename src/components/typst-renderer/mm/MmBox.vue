@@ -74,7 +74,7 @@ const glow = inject('ai-card-glow', ref(false));
 }
 .mm-box-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
 }
 .mm-box-title {

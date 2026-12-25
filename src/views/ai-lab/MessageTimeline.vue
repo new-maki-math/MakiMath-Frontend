@@ -33,7 +33,7 @@ const hoveredMessage = computed(() =>
 function showTooltip(event, id) {
   const rect = event.currentTarget.getBoundingClientRect();
   tooltipPosition.value = {
-    left: `${rect.right + 8}px`,
+    right: `${window.innerWidth - rect.left + 8}px`,
     top: `${Math.max(48, Math.min(window.innerHeight - 48, rect.top + rect.height / 2))}px`
   };
   hovered.value = id;
@@ -104,9 +104,9 @@ watch(
 .message-timeline {
   position: absolute;
   z-index: 1;
-  top: 24px;
+  top: calc(var(--ai-lab-title-height, 0px) + 24px);
   bottom: var(--composer-height);
-  left: 6px;
+  right: 6px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -121,7 +121,7 @@ watch(
 }
 .message-timeline-tick {
   display: flex;
-  justify-content: flex-start;
+  justify-content: flex-end;
   align-items: center;
   flex: 0 0 10px;
   width: 100%;

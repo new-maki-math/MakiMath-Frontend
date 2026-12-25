@@ -9,12 +9,10 @@ import MUpdateLog from '../components/app/MUpdateLog.vue';
 import SearchBar from '../components/app/SearchBar.vue';
 import ViewportHeader from '../components/app/ViewportHeader.vue';
 import MTag from '../components/display/MTag.vue';
-import MPageStatus from '../components/feedback/MPageStatus.vue';
 import MButton from '../components/form/MButton.vue';
 import { HelpCircle, LogOut, Menu, Search, UserCircle, Xmark } from '../components/icons/icons.js';
 import MDrawer from '../components/overlay/MDrawer.vue';
 import { t } from '../i18n.js';
-import { canUseAi } from '../utils/ai-access.js';
 import NavigationIcon from './NavigationIcon.vue';
 import { useLayoutState } from './useLayoutState.js';
 
@@ -327,16 +325,12 @@ watch(
         </div>
         <slot :current-item="currentItem">
           <RouterView v-slot="{ Component, route: viewRoute }">
-            <KeepAlive v-if="canUseAi">
+            <KeepAlive>
               <component
                 :is="Component"
                 v-if="viewRoute.name === 'ai-lab' && !currentItem.desktopOnly"
               />
             </KeepAlive>
-            <MPageStatus
-              v-if="viewRoute.name === 'ai-lab' && !canUseAi"
-              text="正在验证登录状态"
-            />
             <component
               :is="Component"
               v-if="viewRoute.name !== 'ai-lab' && !currentItem.desktopOnly"

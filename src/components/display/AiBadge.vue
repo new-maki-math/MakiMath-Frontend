@@ -5,7 +5,6 @@ let openCard;
 <script setup>
 import { inject, onBeforeUnmount, onDeactivated, ref, shallowRef, useId, watch } from 'vue';
 
-import { canUseAi } from '../../utils/ai-access.js';
 import AiCardComposer from '../../views/ai-lab/AiCardComposer.vue';
 
 const props = defineProps({
@@ -61,9 +60,6 @@ function stopFollowingCard() {
 }
 
 function toggle() {
-  if (!canUseAi.value) {
-    return;
-  }
   if (active.value) {
     close();
     return;
@@ -110,12 +106,6 @@ watch(
     active.value = false;
   }
 );
-watch(canUseAi, (allowed) => {
-  if (!allowed) {
-    active.value = false;
-    stopFollowingCard();
-  }
-});
 onBeforeUnmount(() => {
   releaseCard();
   stopFollowingCard();
@@ -128,7 +118,6 @@ onDeactivated(() => {
 
 <template>
   <button
-    v-if="canUseAi"
     ref="button"
     type="button"
     class="ai-badge"
@@ -138,8 +127,8 @@ onDeactivated(() => {
     @click.stop="toggle"
   >
     <svg
-      width="18"
-      height="18"
+      width="24"
+      height="24"
       viewBox="0 0 24 24"
       aria-hidden="true"
     >
@@ -172,10 +161,7 @@ onDeactivated(() => {
     </svg>
     <span>AI</span>
   </button>
-  <Teleport
-    v-if="canUseAi"
-    to="body"
-  >
+  <Teleport to="body">
     <div
       v-show="cardVisible"
       class="ai-card-sheet-viewport"
@@ -208,13 +194,15 @@ onDeactivated(() => {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 3px;
-  padding: 4px;
+  justify-content: center;
+  gap: 4px;
+  min-height: 40px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--radius);
   background: transparent;
   color: #a78bfa;
-  font-size: 12px;
+  font-size: var(--font-size);
   font-weight: 700;
   line-height: 1;
   user-select: none;

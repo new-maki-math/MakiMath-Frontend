@@ -1,4 +1,3 @@
-import { canUseAi } from './ai-access.js';
 import { AI_CONVERSATIONS_DATABASE } from './ai-conversations.js';
 import { AI_CREDENTIALS_DATABASE } from './ai-credentials.js';
 
@@ -332,7 +331,7 @@ function decode(encoded, depth = 0) {
 }
 
 function canManageDatabase(name) {
-  return name !== AI_CREDENTIALS_DATABASE && (name !== AI_CONVERSATIONS_DATABASE || canUseAi.value);
+  return name !== AI_CREDENTIALS_DATABASE;
 }
 
 function isBackupDatabase(name) {
@@ -814,14 +813,7 @@ export async function getRecoveryBackup() {
   try {
     const directory = await navigator.storage.getDirectory();
     const handle = await directory.getFileHandle(RECOVERY_FILE);
-    const file = await handle.getFile();
-    if (canUseAi.value) {
-      return file;
-    }
-    const data = filterBackupDatabases(JSON.parse(await file.text()));
-    return new File([JSON.stringify(data)], file.name, {
-      type: 'application/json'
-    });
+    return await handle.getFile();
   } catch (error) {
     if (error.name === 'NotFoundError') {
       return null;

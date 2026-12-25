@@ -41,6 +41,8 @@ function updateModels() {
     : modelOptions.value[0]?.value || '';
 }
 
+watch(getAiConfiguration, updateModels);
+
 function selectModel(value) {
   selectedModel.value = value;
   if (!configuration.value || !value) {
@@ -166,7 +168,9 @@ function send() {
 defineExpose({
   updateModels,
   focusInput() {
-    inputElement.value?.focus({ preventScroll: true });
+    inputElement.value?.focus({
+      preventScroll: true
+    });
   }
 });
 </script>
@@ -175,7 +179,9 @@ defineExpose({
     <div
       ref="composerWrap"
       class="ai-lab-composer-wrap"
-      :class="{ 'is-floating': floating }"
+      :class="{
+        'is-floating': floating
+      }"
     >
       <AiGlow
         class="ai-lab-composer"

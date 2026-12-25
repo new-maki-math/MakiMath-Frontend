@@ -72,7 +72,6 @@ const actions = [
       </button>
       <span class="conversation-title font-mono">对话列表</span>
       <button
-        v-if="!collapsed"
         type="button"
         class="conversation-new"
         title="新建对话"
@@ -157,7 +156,10 @@ const actions = [
   transition: width 220ms var(--ease-layout);
 }
 .conversation-list.is-collapsed {
+  bottom: auto;
   width: 48px;
+  border-right: 0;
+  background: transparent;
 }
 .conversation-head {
   display: flex;
@@ -170,9 +172,11 @@ const actions = [
   border-bottom: 1px solid var(--border-subtle);
 }
 .conversation-list.is-collapsed .conversation-head {
-  justify-content: center;
-  gap: 0;
-  padding-inline: 0;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+  border-bottom: 0;
 }
 .conversation-title {
   flex: 1;
@@ -186,9 +190,7 @@ const actions = [
   transition: opacity 220ms var(--ease-layout);
 }
 .conversation-list.is-collapsed .conversation-title {
-  opacity: 0;
-  flex: 0 0 0;
-  width: 0;
+  display: none;
 }
 .conversation-toggle,
 .conversation-new {
@@ -203,7 +205,13 @@ const actions = [
   background: transparent;
   color: var(--text-secondary);
 }
-.conversation-toggle:hover {
+.conversation-list.is-collapsed :is(.conversation-toggle, .conversation-new) {
+  flex-basis: 34px;
+  width: 34px;
+  height: 34px;
+}
+.conversation-toggle:hover,
+.conversation-new:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
@@ -211,7 +219,8 @@ const actions = [
   opacity: 0.45;
   cursor: not-allowed;
 }
-.conversation-toggle:focus-visible {
+.conversation-toggle:focus-visible,
+.conversation-new:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: -2px;
 }
@@ -224,8 +233,7 @@ const actions = [
   transition: opacity 220ms var(--ease-layout);
 }
 .conversation-list.is-collapsed .conversation-body {
-  opacity: 0;
-  pointer-events: none;
+  display: none;
 }
 .conversation-empty {
   display: flex;
@@ -313,9 +321,6 @@ const actions = [
 @media (max-width: 767px) {
   .conversation-list {
     --conversation-expanded-width: min(70vw, 240px);
-  }
-  .conversation-list.is-collapsed {
-    width: 48px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

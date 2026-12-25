@@ -3,7 +3,6 @@ import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { notify } from '../../components/feedback/MNotice.vue';
-import { canUseAi } from '../../utils/ai-access.js';
 import AiComposer from './AiComposer.vue';
 import AiSettingsDialog from './AiSettingsDialog.vue';
 import { pendingCardMessage } from './card-message.js';
@@ -23,9 +22,6 @@ const sending = ref(false);
 onMounted(() => composer.value?.focusInput());
 
 async function send(message) {
-  if (!canUseAi.value) {
-    return;
-  }
   if (pendingCardMessage.value) {
     notify('上一条卡片提问正在等待发送', 'error');
     return;
@@ -35,9 +31,6 @@ async function send(message) {
     await router.push({
       name: 'ai-lab'
     });
-    if (!canUseAi.value) {
-      return;
-    }
     if (router.currentRoute.value.name !== 'ai-lab') {
       notify('无法打开 AI Lab，请重试', 'error');
       return;
