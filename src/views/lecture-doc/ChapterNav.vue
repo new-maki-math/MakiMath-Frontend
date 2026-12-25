@@ -131,6 +131,7 @@ const isCurrentSection = (section) =>
 .section-row {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 5px;
   width: 100%;
   min-height: 36px;
